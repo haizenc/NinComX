@@ -36,6 +36,24 @@ int spreadIndex() {
 	return 0;
 }
 const char* SHARP_NAMES[] = {"выключена", "слабая", "сильная"};
+const double LINES[] = {1.25, 1.4, 1.55, 1.75};
+const char* LINE_NAMES[] = {"плотный", "обычный", "свободный", "очень свободный"};
+int lineIndex() {
+	double v = dget("bk_line", 1.4);
+	int best = 1;
+	for (int i = 0; i < 4; i++)
+		if (std::fabs(LINES[i] - v) < std::fabs(LINES[best] - v)) best = i;
+	return best;
+}
+const char* MARGIN_NAMES[] = {"узкие", "средние", "широкие"};
+const char* BGS[] = {"paper", "sepia", "gray", "night"};
+const char* BG_NAMES[] = {"бумага", "сепия", "серый", "ночь"};
+int bgIndex() {
+	std::string v = sget("bk_theme", "paper");
+	for (int i = 0; i < 4; i++)
+		if (v == BGS[i]) return i;
+	return 0;
+}
 
 void flip(const char* k, bool def) {
 	S[k] = !bget(k, def);
@@ -127,6 +145,30 @@ std::vector<Cat>& cats() {
 		          app::toast(tr("Изображение сброшено"));
 	          }},
 	     }},
+	    {"Книги",
+	     {
+	         {"Шрифт", "Шрифт текста книги", RowKind::Choice,
+	          [] { return std::string(tr(sget("bk_font", "serif") == "serif" ? "с засечками (PT Serif)" : "без засечек (PT Sans)")); }, nullptr,
+	          [](int) { S["bk_font"] = sget("bk_font", "serif") == "serif" ? "sans" : "serif"; }},
+	         {"Размер шрифта", "Кнопки «Меньше» и «Больше» есть и в панели читалки", RowKind::Slider,
+	          [] { return std::to_string(std::clamp(iget("bk_px", 26), 16, 48)); }, [] { return (std::clamp(iget("bk_px", 26), 16, 48) - 16) / 32.0; },
+	          [](int d) { S["bk_px"] = std::clamp(iget("bk_px", 26) + d * 2, 16, 48); },
+	          [](double f) { S["bk_px"] = 16 + (int)std::lround(f * 16) * 2; }},
+	         {"Межстрочный интервал", "Расстояние между строками", RowKind::Choice,
+	          [] { return std::string(tr(LINE_NAMES[lineIndex()])); }, nullptr, [](int d) { S["bk_line"] = LINES[(lineIndex() + d + 4) % 4]; }},
+	         {"Поля", "Отступы слева и справа от текста", RowKind::Choice,
+	          [] { return std::string(tr(MARGIN_NAMES[std::clamp(iget("bk_margin", 1), 0, 2)])); }, nullptr,
+	          [](int d) { S["bk_margin"] = (std::clamp(iget("bk_margin", 1), 0, 2) + d + 3) % 3; }},
+	         {"Выравнивание по ширине", "Ровный правый край, как в бумажной книге", RowKind::Toggle, nullptr,
+	          [] { return bget("bk_justify", true) ? 1.0 : 0.0; }, [](int) { flip("bk_justify", true); }},
+	         {"Переносы слов", "Русские и английские переносы по слогам", RowKind::Toggle, nullptr,
+	          [] { return bget("bk_hyphen", true) ? 1.0 : 0.0; }, [](int) { flip("bk_hyphen", true); }},
+	         {"Абзацы", "Как отделять абзацы друг от друга", RowKind::Choice,
+	          [] { return std::string(tr(sget("bk_para", "indent") == "indent" ? "отступ первой строки" : "интервал между абзацами")); }, nullptr,
+	          [](int) { S["bk_para"] = sget("bk_para", "indent") == "indent" ? "gap" : "indent"; }},
+	         {"Фон страницы", "Цвет бумаги и текста в книгах", RowKind::Choice,
+	          [] { return std::string(tr(BG_NAMES[bgIndex()])); }, nullptr, [](int d) { S["bk_theme"] = BGS[(bgIndex() + d + 4) % 4]; }},
+	     }},
 	};
 	return c;
 }
@@ -144,7 +186,7 @@ SettingsView::Geo SettingsView::geo(float W) {
 void SettingsView::draw(float W, float H) {
 	const Theme& t = T();
 	Geo g = geo(W);
-	header(W, tr("Настройки"), "NinComX 0.8");
+	header(W, tr("Настройки"), "NinComX 0.9");
 	auto& cs = cats();
 	for (size_t i = 0; i < cs.size(); i++) {
 		bool on = (int)i == cat;

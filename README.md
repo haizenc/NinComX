@@ -5,7 +5,7 @@
 <h1 align="center">NinComX</h1>
 
 <p align="center">
-  Offline comic &amp; manga reader for Nintendo Switch homebrew
+  Offline comic, manga &amp; book reader for Nintendo Switch homebrew
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
   <img src="docs/screenshots/03-panel.jpg" width="49%">
 </p>
 
-Reads comics straight from the SD card — no internet, accounts or servers. Built for handheld
+Reads comics and books straight from the SD card — no internet, accounts or servers. Built for handheld
 play: portrait mode, pages that follow your finger, large controls, and everything works with
 both the touch screen and the Joy-Cons.
 
@@ -46,6 +46,15 @@ pick one in Settings → Display & theme → Language.
 - Reader panel: page thumbnails, slider, bookmarks, time left in the chapter, clock and battery
 - Remembers the page, zoom and position on it; continues with the next chapter
 
+**Books**
+- EPUB, FB2, FB2.ZIP and TXT (UTF-8 or Windows-1251), in a separate library tab
+- Proper typesetting: justified text, Russian and English hyphenation, italics and bold,
+  headings, poems, epigraphs and pictures from the book
+- PT Serif and PT Sans, adjustable size, line spacing, margins and paragraph style
+- Four page colours (paper, sepia, grey, night) plus the night mode tint
+- Table of contents, footnotes in a pop-up, slider through the whole book
+- Remembers the exact paragraph, even after changing the font or rotating the screen
+
 **Library**
 - "Continue reading", covers, progress per series and chapter
 - Search, sorting, filter by not started / reading / finished
@@ -60,6 +69,11 @@ folders. Non-Latin file names are kept.
   <img src="docs/screenshots/04-series.jpg" width="32%">
   <img src="docs/screenshots/05-settings.jpg" width="32%">
   <img src="docs/screenshots/06-stats.jpg" width="32%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/09-books.jpg" width="32%">
+  <img src="docs/screenshots/10-book-page.jpg" width="32%">
+  <img src="docs/screenshots/11-book-panel.jpg" width="32%">
 </p>
 <p align="center">
   <img src="docs/screenshots/02-reader.jpg" width="32%">
@@ -84,6 +98,9 @@ folders. Non-Latin file names are kept.
    │   └── Volume 2/
    └── Standalone volume.cbz
    ```
+
+4. Books go to `books/` on the SD card (subfolders are fine): `.epub`, `.fb2`, `.fb2.zip`, `.txt`.
+   Switch between Comics and Books with L / R on the home screen.
 
 Progress, bookmarks and settings are stored in `switch/nincomx/state.json`, the cover cache in
 `switch/nincomx/thumbs/`.
@@ -114,6 +131,11 @@ required). To update the app later, just replace `nincomx.nro`.
 | | right stick | zoom, press to reset |
 | Panel | ↓, then ← → and A | quick buttons |
 | | − | image settings |
+| Book | ← → / L R / swipe / tap the edges | turn pages |
+| | A or tap in the middle | panel: contents, font size, typeface, page colour |
+| | X | table of contents |
+| | − | book settings |
+| | tap a footnote mark | show the note |
 
 ## Building
 
@@ -134,6 +156,8 @@ the file to a release automatically.
 - [libarchive](https://www.libarchive.org) (BSD) — CBR, 7Z, TAR
 - [stb_truetype and stb_image_write](https://github.com/nothings/stb) (public domain / MIT)
 - [nlohmann/json](https://github.com/nlohmann/json) (MIT)
+- [PT Serif and PT Sans](https://fonts.google.com/specimen/PT+Serif) by ParaType (SIL Open Font License, see `romfs/fonts/OFL.txt`)
+- Hyphenation patterns from [hyph-utf8](https://www.hyphenation.org/tex): Russian by Alexander I. Lebedev (LPPL), US English by Gerard D.C. Kuiken (see `ext/hyph/patterns.inc`)
 - The Nintendo Switch system font for interface text
 
 ## License

@@ -40,6 +40,8 @@ void platformExit();
 void platformInput(RawInput& in);
 /** Maps "sdmc:/..." to a real path (identity on the console). */
 std::string sdPath(const std::string& p);
+/** Path of a file bundled with the app (romfs on the console). */
+std::string romfsPath(const std::string& rel);
 void logLine(const std::string& s);
 /** TrueType fonts to use, in fallback order. */
 std::vector<std::pair<const uint8_t*, size_t>> systemFonts();

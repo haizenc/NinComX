@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 using SeriesPtr = std::shared_ptr<Series>;
@@ -15,6 +16,7 @@ void coverProbed(const std::string& seriesPath, const Probe& p);
 class HomeView : public View {
 public:
 	HomeView();
+	~HomeView() override;
 	void draw(float W, float H) override;
 	void key(Key k) override;
 	void tap(float x, float y) override;
@@ -229,7 +231,7 @@ public:
 	void draw(float W, float H) override;
 	void key(Key k) override;
 	void tap(float x, float y) override;
-	static constexpr int CAT_IMAGE = 2;
+	static constexpr int CAT_IMAGE = 2, CAT_BOOKS = 3;
 
 private:
 	int cat = 0, sel = 0;
@@ -262,4 +264,147 @@ private:
 	std::string ip, error;
 	unsigned seen = 0;
 	void close();
+};
+
+// ---------- books ----------
+
+/** Header bar with the app name and the Comics / Books tabs. */
+void libraryHeader(float W, int active);
+/** Which tab a tap in the header hits: 0 comics, 1 books, -1 none. */
+int libraryTabAt(float x, float y, float W);
+
+struct BookItem {
+	std::string path, title, author;
+	double t = 0;   // last read
+	double pct = 0; // progress 0..1
+	bool done = false;
+};
+
+class BooksView : public View {
+public:
+	BooksView();
+	~BooksView() override;
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float x, float y) override;
+	void drag(float dx, float dy, float x, float y) override;
+	void enter() override;
+	void update() override;
+
+private:
+	struct Layout {
+		float pad, gap, colW, coverH, tileH, contY, gridY, viewH;
+		int cols;
+	};
+	std::vector<BookItem> all, items;
+	std::string query;
+	int sel = 0;
+	float scroll = 0;
+	void reload();
+	void refresh();
+	Layout layout(float W, float H);
+	void ensureVisible(const Layout& L);
+	void clampScroll(const Layout& L);
+	int contIndex();
+	void open(const BookItem& b);
+	void drawTile(int i, const Layout& L);
+	void menu();
+	void askDelete(BookItem b);
+	void selectPath(const std::string& p);
+};
+
+class BookDoc;
+struct Page;
+class BookReaderView : public View {
+public:
+	explicit BookReaderView(const std::string& path);
+	~BookReaderView() override;
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float x, float y) override;
+	void drag(float dx, float dy, float x, float y) override;
+	void dragEnd(float dx, float dy) override;
+	void enter() override;
+	void update() override;
+	/** Jumps to a chapter and block (from the table of contents or a link). */
+	void jump(int chapter, int block);
+	std::shared_ptr<BookDoc> document() { return doc; }
+	int chapterNow() const { return chapter; }
+
+private:
+	struct PageTex {
+		SDL_Texture* tex = nullptr;
+		int w = 0, h = 0;
+		unsigned gen = 0;
+	};
+	std::string path;
+	std::shared_ptr<BookDoc> doc;
+	std::shared_ptr<bool> alive;
+	std::string error;
+	bool ready = false;
+	int chapter = 0, page = 0;
+	int wantBlock = 0, wantOffset = 0; // position to restore after (re)pagination
+	bool wantEnd = false;              // open the chapter at its last page
+	std::map<int, std::shared_ptr<std::vector<Page>>> chapters;
+	std::set<int> paginating;
+	unsigned texGen = 1;
+	std::map<long long, PageTex> texCache; // chapter * 100000 + page
+	std::map<std::string, SDL_Texture*> imageTex;
+	std::set<std::string> imageLoading;
+	bool hud = false, scrubbing = false, dragging = false;
+	float swipeX = 0;
+	double swipeT0 = 0, lastTurn = 0, labelUntil = 0;
+	bool animOn = false;
+	struct {
+		float from, to;
+		double start, dur;
+		int commit;
+	} anim{};
+	int focus = -1;
+	std::string settingsKey;
+
+	void startPagination(int c);
+	std::vector<Page>* pagesOf(int c);
+	void applyWanted();
+	void turn(int dir);
+	bool neighbour(int dir, int& c, int& p);
+	void savePos();
+	void drawPage(int c, int p, float x, float W, float H);
+	SDL_Texture* pageTexture(int c, int p, float W, float H);
+	void renderPage(const Page& pg, float W, float H);
+	void clearTextures();
+	void finishAnim();
+	double bookPct(int c, int p);
+	void drawHud(float W, float H);
+	void goPct(double f);
+	std::string currentKey();
+};
+
+class TocView : public View {
+public:
+	explicit TocView(BookReaderView* reader);
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float x, float y) override;
+	void drag(float dx, float dy, float x, float y) override;
+
+private:
+	BookReaderView* reader;
+	int sel = 0;
+	float scroll = 0;
+	void ensureVisible(float H);
+};
+
+class NoteView : public View {
+public:
+	NoteView(View* below, std::string text) : below(below), text(std::move(text)) {}
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float, float) override { app::pop(); }
+	void drag(float dx, float dy, float x, float y) override;
+
+private:
+	View* below;
+	std::string text;
+	float scroll = 0, maxScroll = 0;
 };

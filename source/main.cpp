@@ -1,3 +1,5 @@
+#include "bookfont.h"
+#include "views.h"
 #include "i18n.h"
 #include "app.h"
 #include "library.h"
@@ -12,7 +14,7 @@
 #include <fstream>
 #include <sstream>
 
-static const char* VERSION = "0.8.0";
+static const char* VERSION = "0.9.0";
 
 #ifndef __SWITCH__
 // ---------- PC test runner: replays a script of inputs and saves screenshots ----------
@@ -164,7 +166,9 @@ int main(int argc, char** argv) {
 	G.init(r);
 	app::init(r, 1280, 720);
 	W.start();
-	app::push(new HomeView());
+	BF.init();
+	if (sget("tab", "comics") == "books") app::push(new BooksView());
+	else app::push(new HomeView());
 #ifdef __SWITCH__
 	while (app::running()) {
 		SDL_Event e;

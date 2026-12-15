@@ -29,11 +29,13 @@ void platformInit() {
 	hidInitializeTouchScreen();
 	plOk = R_SUCCEEDED(plInitialize(PlServiceType_User));
 	psmOk = R_SUCCEEDED(psmInitialize());
+	romfsInit();
 	// keep the screen on while the app runs
 	appletSetMediaPlaybackState(true);
 }
 
 void platformExit() {
+	romfsExit();
 	appletSetMediaPlaybackState(false);
 	if (psmOk) psmExit();
 	if (plOk) plExit();
@@ -64,6 +66,8 @@ void platformInput(RawInput& in) {
 }
 
 std::string sdPath(const std::string& p) { return p; }
+
+std::string romfsPath(const std::string& rel) { return "romfs:/" + rel; }
 
 std::vector<std::pair<const uint8_t*, size_t>> systemFonts() {
 	std::vector<std::pair<const uint8_t*, size_t>> out;
@@ -140,6 +144,11 @@ std::string localIp() {
 #else // PC build used for testing
 
 void platformInit() {}
+
+std::string romfsPath(const std::string& rel) {
+	const char* r = getenv("NCX_ROMFS");
+	return std::string(r ? r : "./romfs") + "/" + rel;
+}
 void platformExit() {}
 void platformInput(RawInput&) {}
 

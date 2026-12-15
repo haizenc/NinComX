@@ -15,10 +15,11 @@ TARGET      := nincomx
 BUILD       := build
 SOURCES     := source
 DATA        := data
+ROMFS       := romfs
 INCLUDES    := source ext
 APP_TITLE   := NinComX
 APP_AUTHOR  := titan
-APP_VERSION := 0.8.0
+APP_VERSION := 0.9.0
 ICON        := icon.jpg
 
 PKGCONF     := $(PORTLIBS)/bin/aarch64-none-elf-pkg-config
@@ -59,6 +60,9 @@ export INCLUDE    := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) $(foreach dir
 export LIBPATHS   := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 export APP_ICON   := $(TOPDIR)/$(ICON)
 export NROFLAGS   += --icon=$(APP_ICON) --nacp=$(CURDIR)/$(TARGET).nacp
+ifneq ($(ROMFS),)
+export NROFLAGS   += --romfsdir=$(CURDIR)/$(ROMFS)
+endif
 
 .PHONY: $(BUILD) clean all
 

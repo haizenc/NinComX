@@ -1,5 +1,6 @@
 #include "i18n.h"
 #include "server.h"
+#include "bookdoc.h"
 #include "library.h"
 #include "platform.h"
 #include "util.h"
@@ -35,12 +36,12 @@ li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff
 <label for="vol">Том (папка внутри серии)</label>
 <select id="vol"></select><input type="text" id="volNew" placeholder="Название нового тома" hidden>
 <div id="dest">Файлы будут сохранены на карту памяти в папку<br><b id="path"></b></div>
-<div id="drop">Перетащите сюда файлы CBZ, ZIP, CBR, RAR или 7Z, либо целую папку<br><button id="pick" type="button">Выбрать файлы</button> <button id="pickDir" type="button">Выбрать папку</button></div>
-<p class="hint">Папка загружается вместе со структурой. Если серия выше не выбрана, папка станет серией, а её подпапки — томами. Если серия выбрана, папка станет томом в ней.</p>
-<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+<div id="drop">Перетащите сюда комиксы (CBZ, ZIP, CBR, RAR, 7Z) или книги (EPUB, FB2, TXT), либо целую папку<br><button id="pick" type="button">Выбрать файлы</button> <button id="pickDir" type="button">Выбрать папку</button></div>
+<p class="hint">Папка загружается вместе со структурой. Если серия выше не выбрана, папка станет серией, а её подпапки — томами. Если серия выбрана, папка станет томом в ней. Книги всегда сохраняются в папку books.</p>
+<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
 <ul id="list"></ul>
 <script>
-const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z)$/i;
+const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt)$/i;
 function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
 function fillSeries(){const s=$('series');s.innerHTML='';opt(s,'','— прямо в библиотеку, без серии —');for(const x of tree)opt(s,'e:'+x.name,x.title);opt(s,'new','Новая серия…');fillVol()}
 function fillVol(){const v=$('vol'),sv=$('series').value;v.innerHTML='';opt(v,'','— без тома —');const x=tree.find(t=>'e:'+t.name===sv);if(x)for(const n of x.vols)opt(v,'e:'+n.name,n.title);if(sv)opt(v,'new','Новый том…');v.disabled=!sv;upd()}
@@ -51,7 +52,7 @@ fetch('/api/tree').then(r=>r.json()).then(a=>{tree=a;fillSeries()}).catch(()=>fi
 let queue=[],busy=false;
 function place(rel){const{s,v}=cur();if(!rel.length)return{s,v};if(s)return{s,v:rel.join(' - ')};return{s:rel[0],v:rel.slice(1).join(' - ')}}
 function add(list){list.sort((a,b)=>(a.rel.join('/')+'/'+a.f.name).localeCompare(b.rel.join('/')+'/'+b.f.name,undefined,{numeric:true}));
-for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|txt|xml|json)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — пропущен: нужен CBZ, ZIP, CBR, RAR или 7Z';$('list').appendChild(li)}continue}const{s,v}=place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='в очереди → comics'+(s?'/'+s:'')+(v?'/'+v:'');$('list').appendChild(li);queue.push({f,li,s,v})}run()}
+for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|xml|json|opf|ncx|css)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — пропущен: нужен комикс или книга';$('list').appendChild(li)}continue}const bk=/\.(epub|fb2|txt)$|\.fb2\.zip$/i.test(f.name);const{s,v}=bk?{s:'',v:''}:place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='в очереди → '+(bk?'books':'comics'+(s?'/'+s:'')+(v?'/'+v:''));$('list').appendChild(li);queue.push({f,li,s,v})}run()}
 function run(){if(busy||!queue.length)return;busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
 x.open('PUT','/upload?series='+encodeURIComponent(s)+'&vol='+encodeURIComponent(v)+'&name='+encodeURIComponent(f.name));
 x.upload.onprogress=e=>{li.querySelector('progress').value=e.loaded/e.total};
@@ -85,12 +86,12 @@ li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff
 <label for="vol">Volume (folder inside the series)</label>
 <select id="vol"></select><input type="text" id="volNew" placeholder="New volume name" hidden>
 <div id="dest">Files will be saved to the SD card in the folder<br><b id="path"></b></div>
-<div id="drop">Drop CBZ, ZIP, CBR, RAR or 7Z files here, or a whole folder<br><button id="pick" type="button">Choose files</button> <button id="pickDir" type="button">Choose folder</button></div>
-<p class="hint">A folder is uploaded with its structure. If no series is selected above, the folder becomes a series and its subfolders become volumes. If a series is selected, the folder becomes a volume in it.</p>
-<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+<div id="drop">Drop comics (CBZ, ZIP, CBR, RAR, 7Z) or books (EPUB, FB2, TXT) here, or a whole folder<br><button id="pick" type="button">Choose files</button> <button id="pickDir" type="button">Choose folder</button></div>
+<p class="hint">A folder is uploaded with its structure. If no series is selected above, the folder becomes a series and its subfolders become volumes. If a series is selected, the folder becomes a volume in it. Books always go to the books folder.</p>
+<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
 <ul id="list"></ul>
 <script>
-const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z)$/i;
+const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt)$/i;
 function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
 function fillSeries(){const s=$('series');s.innerHTML='';opt(s,'','— straight into the library, no series —');for(const x of tree)opt(s,'e:'+x.name,x.title);opt(s,'new','New series…');fillVol()}
 function fillVol(){const v=$('vol'),sv=$('series').value;v.innerHTML='';opt(v,'','— no volume —');const x=tree.find(t=>'e:'+t.name===sv);if(x)for(const n of x.vols)opt(v,'e:'+n.name,n.title);if(sv)opt(v,'new','New volume…');v.disabled=!sv;upd()}
@@ -101,7 +102,7 @@ fetch('/api/tree').then(r=>r.json()).then(a=>{tree=a;fillSeries()}).catch(()=>fi
 let queue=[],busy=false;
 function place(rel){const{s,v}=cur();if(!rel.length)return{s,v};if(s)return{s,v:rel.join(' - ')};return{s:rel[0],v:rel.slice(1).join(' - ')}}
 function add(list){list.sort((a,b)=>(a.rel.join('/')+'/'+a.f.name).localeCompare(b.rel.join('/')+'/'+b.f.name,undefined,{numeric:true}));
-for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|txt|xml|json)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — skipped: CBZ, ZIP, CBR, RAR or 7Z required';$('list').appendChild(li)}continue}const{s,v}=place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='queued → comics'+(s?'/'+s:'')+(v?'/'+v:'');$('list').appendChild(li);queue.push({f,li,s,v})}run()}
+for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|xml|json|opf|ncx|css)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — skipped: not a comic or a book';$('list').appendChild(li)}continue}const bk=/\.(epub|fb2|txt)$|\.fb2\.zip$/i.test(f.name);const{s,v}=bk?{s:'',v:''}:place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='queued → '+(bk?'books':'comics'+(s?'/'+s:'')+(v?'/'+v:''));$('list').appendChild(li);queue.push({f,li,s,v})}run()}
 function run(){if(busy||!queue.length)return;busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
 x.open('PUT','/upload?series='+encodeURIComponent(s)+'&vol='+encodeURIComponent(v)+'&name='+encodeURIComponent(f.name));
 x.upload.onprogress=e=>{li.querySelector('progress').value=e.loaded/e.total};
@@ -300,15 +301,16 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 	std::string origName = cleanName(get("name")), origSeries = cleanName(get("series"));
 	std::string origVol = origSeries.empty() ? "" : cleanName(get("vol"));
 	std::string name = asciiName(origName), series = asciiName(origSeries), vol = series.empty() ? "" : asciiName(origVol);
-	if (name.empty() || kindOf(name) != Kind::Zip) {
-		resp = tr("нужен файл .cbz, .zip, .cbr, .rar или .7z");
+	bool book = isBookFile(name);
+	if (name.empty() || (kindOf(name) != Kind::Zip && !book)) {
+		resp = tr("нужен комикс (.cbz, .zip, .cbr, .rar, .7z) или книга (.epub, .fb2, .txt)");
 		return false;
 	}
 	if (len <= 0) {
 		resp = tr("пустой файл");
 		return false;
 	}
-	std::string rel = "comics" + (series.empty() ? "" : "/" + series) + (vol.empty() ? "" : "/" + vol);
+	std::string rel = book ? std::string("books") : "comics" + (series.empty() ? "" : "/" + series) + (vol.empty() ? "" : "/" + vol);
 	std::string dir = "sdmc:/" + rel, dest = dir + "/" + name, tmp = dest + ".part";
 	size_t slot;
 	{
@@ -370,8 +372,8 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 	if (fileSize(dest) != len) return fail(tr("файл не появился на карте памяти"));
 	std::vector<std::pair<std::string, std::string>> nm;
 	if (origName != name) nm.push_back({dest, stripExt(origName)});
-	if (!series.empty() && origSeries != series) nm.push_back({"sdmc:/comics/" + series, origSeries});
-	if (!vol.empty() && origVol != vol) nm.push_back({"sdmc:/comics/" + series + "/" + vol, origVol});
+	if (!book && !series.empty() && origSeries != series) nm.push_back({"sdmc:/comics/" + series, origSeries});
+	if (!book && !vol.empty() && origVol != vol) nm.push_back({"sdmc:/comics/" + series + "/" + vol, origVol});
 	{
 		std::lock_guard<std::mutex> lk(m);
 		for (auto& [k, v] : nm) names[k] = v;

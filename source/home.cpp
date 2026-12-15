@@ -33,7 +33,12 @@ void coverProbed(const std::string& seriesPath, const Probe& p) {
 
 HomeView::HomeView() {
 	gHome = this;
+	S["tab"] = "comics";
 	reload();
+}
+
+HomeView::~HomeView() {
+	if (gHome == this) gHome = nullptr;
 }
 
 void HomeView::reload() {
@@ -147,11 +152,7 @@ void HomeView::ensureVisible(const Layout& L) {
 void HomeView::draw(float W, float H) {
 	const Theme& t = T();
 	Layout L = layout(W, H);
-	G.fillRect(0, 0, W, HEADER_H, t.bar);
-	float x = L.pad;
-	x += G.text("Nin", x, 32, 24, t.text);
-	x += G.text("Com", x, 32, 24, t.accent);
-	G.text("X", x, 32, 24, t.text);
+	libraryHeader(W, 0);
 	if (items.empty() && filterIndex() && query.empty()) {
 		G.text(std::string(tr("Нет серий: ")) + tr(FILTER_NAMES[filterIndex()]), W / 2, H / 2 - 20, 26, t.text, Align::Center);
 		G.text(tr("«−» → Показывать — сменить фильтр"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
@@ -210,14 +211,7 @@ void HomeView::draw(float W, float H) {
 		for (int i = first; i < last; i++) drawTile(i, L);
 		G.unclip();
 	}
-	{
-		const char* st = tr("Настройки");
-		float sw = G.textW(st, 15);
-		float kx = W - L.pad - sw - 8 - 26;
-		keyCap("X", kx, HEADER_H / 2, t);
-		G.text(st, kx + 34, HEADER_H / 2, 15, t.muted);
-	}
-	footer(W, H, {{"A", tr("Открыть")}, {"−", tr("Меню")}, {"X", tr("Настройки")}, {"Y", tr("Поворот экрана")}, {"+", tr("Выход")}});
+	footer(W, H, {{"A", tr("Открыть")}, {"−", tr("Меню")}, {"L / R", tr("Комиксы / Книги")}, {"Y", tr("Поворот экрана")}, {"+", tr("Выход")}});
 }
 
 void HomeView::drawTile(int i, const Layout& L) {
@@ -261,6 +255,7 @@ void HomeView::open(SeriesPtr s, const std::string& book) {
 void HomeView::key(Key k) {
 	Layout L = layout(app::width(), app::height());
 	int n = (int)items.size();
+	if (k == Key::L || k == Key::R) return app::replaceTop(new BooksView());
 	if (k == Key::Minus) return menu();
 	if (k == Key::X) return app::push(new SettingsView());
 	if (k == Key::B && !query.empty()) {
@@ -286,8 +281,6 @@ void HomeView::key(Key k) {
 		else if (k == Key::Right) sel = std::min(n - 1, sel + 1);
 		else if (k == Key::Up) sel = sel - L.cols >= 0 ? sel - L.cols : cs ? -1 : sel;
 		else if (k == Key::Down) sel = std::min(n - 1, sel + L.cols);
-		else if (k == Key::L) sel = std::max(0, sel - L.cols * 2);
-		else if (k == Key::R) sel = std::min(n - 1, sel + L.cols * 2);
 		else if (k == Key::A) return open(items[sel]);
 	}
 	ensureVisible(L);
@@ -297,6 +290,7 @@ void HomeView::tap(float x, float y) {
 	float W = app::width(), H = app::height();
 	Layout L = layout(W, H);
 	if (y < HEADER_H) {
+		if (libraryTabAt(x, y, W) == 1) return app::replaceTop(new BooksView());
 		if (x > W - 220) app::push(new SettingsView());
 		return;
 	}
