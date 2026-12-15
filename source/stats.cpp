@@ -1,0 +1,83 @@
+#include "views.h"
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+#include <set>
+
+static std::string dur(double ms) {
+	long m = std::lround(ms / 60000);
+	if (m < 60) return std::to_string(m) + " мин";
+	return std::to_string(m / 60) + " ч " + std::to_string(m % 60) + " мин";
+}
+
+static std::string dayKey(time_t t) {
+	struct tm lt;
+	localtime_r(&t, &lt);
+	char buf[40];
+	snprintf(buf, sizeof buf, "%04d-%02d-%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
+	return buf;
+}
+
+void StatsView::draw(float W, float H) {
+	const Theme& t = T();
+	header(W, "Статистика чтения");
+	json st = S.contains("stats") && S["stats"].is_object() ? S["stats"] : json::object();
+	json days = st.contains("days") && st["days"].is_object() ? st["days"] : json::object();
+	int chapters = 0;
+	std::set<std::string> series;
+	if (S.contains("progress") && S["progress"].is_object())
+		for (auto it = S["progress"].begin(); it != S["progress"].end(); ++it) {
+			if (it->is_object() && it->value("d", false)) chapters++;
+			std::string k = it.key(), pre = std::string(ROOT) + "/";
+			if (k.rfind(pre, 0) == 0) series.insert(k.substr(pre.size(), k.find('/', pre.size()) - pre.size()));
+		}
+	auto dayVal = [&](const std::string& k, const char* f) {
+		return days.contains(k) && days[k].is_object() ? days[k].value(f, 0.0) : 0.0;
+	};
+	time_t now = time(nullptr);
+	std::string today = dayKey(now);
+	std::vector<std::pair<std::string, std::string>> cards = {
+	    {"Страниц прочитано", std::to_string((long)st.value("pages", 0.0))},
+	    {"Время чтения", dur(st.value("ms", 0.0))},
+	    {"Глав закончено", std::to_string(chapters)},
+	    {"Серий начато", std::to_string(series.size())},
+	    {"Сегодня", std::to_string((long)dayVal(today, "p")) + " стр. · " + dur(dayVal(today, "ms"))},
+	};
+	bool wide = W >= 1000;
+	float pad = wide ? 32 : 24, gap = 16;
+	int cols = wide ? 5 : 2;
+	float cw = (W - pad * 2 - gap * (cols - 1)) / cols, y = HEADER_H + 24;
+	for (size_t i = 0; i < cards.size(); i++) {
+		float x = pad + (i % cols) * (cw + gap), cy = y + (i / cols) * (96 + gap);
+		G.fillRR(x, cy, cw, 96, 14, t.card);
+		G.text(G.fit(cards[i].first, 14, cw - 32), x + 16, cy + 28, 14, t.muted);
+		G.text(G.fit(cards[i].second, 24, cw - 32), x + 16, cy + 64, 24, t.text);
+	}
+	y += std::ceil(cards.size() / (float)cols) * (96 + gap) + 16;
+	// pages per day, last 14 days
+	std::vector<std::pair<std::string, int>> d14;
+	for (int i = 13; i >= 0; i--) {
+		time_t tt = now - (time_t)i * 86400;
+		struct tm lt;
+		localtime_r(&tt, &lt);
+		d14.push_back({std::to_string(lt.tm_mday), (int)dayVal(dayKey(tt), "p")});
+	}
+	int mx = 1;
+	for (auto& d : d14) mx = std::max(mx, d.second);
+	float chartH = std::min(260.f, H - FOOTER_H - y - 70);
+	G.text("Страниц в день, последние две недели", pad, y + 10, 16, t.text);
+	float top = y + 40, bw = (W - pad * 2) / 14;
+	if (chartH > 20)
+		for (int i = 0; i < 14; i++) {
+			float x = pad + i * bw, bh = std::round(d14[i].second / (float)mx * chartH);
+			G.fillRR(x + 6, top, bw - 12, chartH, 6, t.card);
+			if (bh > 0) G.fillRR(x + 6, top + chartH - bh, bw - 12, bh, std::min(6.f, bh / 2), t.accent);
+			if (d14[i].second) G.text(std::to_string(d14[i].second), x + bw / 2, top + chartH - bh - 12, 13, t.muted, Align::Center);
+			G.text(d14[i].first, x + bw / 2, top + chartH + 16, 13, i == 13 ? t.text : t.muted, Align::Center);
+		}
+	footer(W, H, {{"B", "Назад"}});
+}
+
+void StatsView::key(Key k) {
+	if (k == Key::B || k == Key::A) app::pop();
+}

@@ -1,0 +1,140 @@
+<p align="center">
+  <img src="icon.jpg" width="128" alt="NinComX">
+</p>
+
+<h1 align="center">NinComX</h1>
+
+<p align="center">
+  Offline comic &amp; manga reader for Nintendo Switch homebrew
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/haizenc/NinComX?label=download&color=ff6b4a" alt="release"></a>
+  <a href="../../actions/workflows/build.yml"><img src="https://github.com/haizenc/NinComX/actions/workflows/build.yml/badge.svg" alt="build"></a>
+  <img src="https://img.shields.io/badge/platform-Nintendo%20Switch-e60012" alt="platform">
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="license">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/01-home.jpg" width="49%">
+  <img src="docs/screenshots/03-panel.jpg" width="49%">
+</p>
+
+Reads comics straight from the SD card — no internet, accounts or servers. Built for handheld
+play: portrait mode, pages that follow your finger, large controls, and everything works with
+both the touch screen and the Joy-Cons.
+
+> The interface is currently in Russian.
+
+## Features
+
+**Formats**
+- CBZ / ZIP, CBR / RAR (including RAR5 and solid archives), CB7 / 7Z, CBT / TAR
+- Folders of images: JPG, PNG, WEBP, GIF
+- Series with volumes: series folder → volume folders → chapters
+
+**Reading**
+- Fit page, fit width, or continuous strip (webtoon)
+- Right-to-left (manga) or left-to-right (comics), remembered per series
+- Animated swipe, pinch and right-stick zoom, double tap
+- Portrait mode (Y button) and one-handed controls
+- Double-page spreads in portrait: rotate the screen or show them half by half
+- Automatic margin trimming, background matched to the page edges
+- Brightness, contrast and sharpness; night mode with a warm tint
+- Clean downscaling without moiré on screentones
+- Reader panel: page thumbnails, slider, bookmarks, time left in the chapter, clock and battery
+- Remembers the page, zoom and position on it; continues with the next chapter
+
+**Library**
+- "Continue reading", covers, progress per series and chapter
+- Search, sorting, filter by not started / reading / finished
+- Rename, mark as unread, delete from the SD card
+- Reading statistics for the last two weeks
+- 4 themes
+
+**Wi-Fi upload** — open the address shown on the console in any browser and drop files or whole
+folders. Non-Latin file names are kept.
+
+<p align="center">
+  <img src="docs/screenshots/04-series.jpg" width="32%">
+  <img src="docs/screenshots/05-settings.jpg" width="32%">
+  <img src="docs/screenshots/06-stats.jpg" width="32%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/02-reader.jpg" width="32%">
+  <img src="docs/screenshots/07-upload.jpg" width="32%">
+  <img src="docs/screenshots/08-home-paper.jpg" width="32%">
+</p>
+
+## Installation
+
+1. You need a console running [Atmosphère](https://github.com/Atmosphere-NX/Atmosphere) with the Homebrew Menu.
+2. Download `nincomx.nro` from the [latest release](../../releases/latest) and put it in `switch/` on the SD card.
+3. Copy your comics to `comics/` on the SD card (or upload them over Wi-Fi from the app):
+
+   ```
+   comics/
+   ├── Series name/
+   │   ├── Chapter 1.cbz
+   │   └── Chapter 2.cbr
+   ├── Another series/
+   │   ├── Volume 1/
+   │   │   └── Chapter 1.cbz
+   │   └── Volume 2/
+   └── Standalone volume.cbz
+   ```
+
+Progress, bookmarks and settings are stored in `switch/nincomx/state.json`, the cover cache in
+`switch/nincomx/thumbs/`.
+
+### Home screen icon
+
+To launch the app like a game, create a forwarder, for example with
+[switch-nsp-forwarder](https://github.com/TooTallNate/switch-nsp-forwarder) right on the console.
+Pick `switch/nincomx.nro` and install the resulting NSP with DBI or Goldleaf (sigpatches are
+required). To update the app later, just replace `nincomx.nro`.
+
+## Controls
+
+| Where | Button | Action |
+|---|---|---|
+| Library | A / B | open / back |
+| | − | menu: search, sort, filter, statistics, Wi-Fi, rename, delete |
+| | X | settings |
+| | Y | rotate the screen |
+| | + | exit |
+| Series | L / R | volumes |
+| | X | mark as read |
+| | − | delete chapter |
+| Reader | ← → / L R / swipe | turn pages |
+| | A or tap in the middle | panel |
+| | X | mode: fit page / fit width / strip |
+| | − | reading direction |
+| | right stick | zoom, press to reset |
+| Panel | ↓, then ← → and A | quick buttons |
+| | − | image settings |
+
+## Building
+
+You need [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the Switch component.
+
+```sh
+dkp-pacman -S switch-sdl2 switch-sdl2_image switch-libarchive
+make
+```
+
+The output is `nincomx.nro`. Every commit is built by GitHub Actions; pushing a `v*` tag attaches
+the file to a release automatically.
+
+## Credits
+
+- [libnx](https://github.com/switchbrew/libnx) and [devkitPro](https://devkitpro.org)
+- [SDL2](https://www.libsdl.org) and SDL2_image (zlib)
+- [libarchive](https://www.libarchive.org) (BSD) — CBR, 7Z, TAR
+- [stb_truetype and stb_image_write](https://github.com/nothings/stb) (public domain / MIT)
+- [nlohmann/json](https://github.com/nlohmann/json) (MIT)
+- The Nintendo Switch system font for interface text
+
+## License
+
+[MIT](LICENSE)

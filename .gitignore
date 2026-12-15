@@ -1,0 +1,10 @@
+build/
+*.elf
+*.nro
+*.nacp
+*.nso
+*.pfs0
+*.map
+*.lst
+.vscode/
+.DS_Store
