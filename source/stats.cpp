@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "views.h"
 #include <algorithm>
 #include <cmath>
@@ -6,8 +7,8 @@
 
 static std::string dur(double ms) {
 	long m = std::lround(ms / 60000);
-	if (m < 60) return std::to_string(m) + " мин";
-	return std::to_string(m / 60) + " ч " + std::to_string(m % 60) + " мин";
+	if (m < 60) return trf("%d мин", (int)m);
+	return trf("%d ч %d мин", (int)(m / 60), (int)(m % 60));
 }
 
 static std::string dayKey(time_t t) {
@@ -20,7 +21,7 @@ static std::string dayKey(time_t t) {
 
 void StatsView::draw(float W, float H) {
 	const Theme& t = T();
-	header(W, "Статистика чтения");
+	header(W, tr("Статистика чтения"));
 	json st = S.contains("stats") && S["stats"].is_object() ? S["stats"] : json::object();
 	json days = st.contains("days") && st["days"].is_object() ? st["days"] : json::object();
 	int chapters = 0;
@@ -37,11 +38,11 @@ void StatsView::draw(float W, float H) {
 	time_t now = time(nullptr);
 	std::string today = dayKey(now);
 	std::vector<std::pair<std::string, std::string>> cards = {
-	    {"Страниц прочитано", std::to_string((long)st.value("pages", 0.0))},
-	    {"Время чтения", dur(st.value("ms", 0.0))},
-	    {"Глав закончено", std::to_string(chapters)},
-	    {"Серий начато", std::to_string(series.size())},
-	    {"Сегодня", std::to_string((long)dayVal(today, "p")) + " стр. · " + dur(dayVal(today, "ms"))},
+	    {tr("Страниц прочитано"), std::to_string((long)st.value("pages", 0.0))},
+	    {tr("Время чтения"), dur(st.value("ms", 0.0))},
+	    {tr("Глав закончено"), std::to_string(chapters)},
+	    {tr("Серий начато"), std::to_string(series.size())},
+	    {tr("Сегодня"), trf("%d стр.", (int)dayVal(today, "p")) + " · " + dur(dayVal(today, "ms"))},
 	};
 	bool wide = W >= 1000;
 	float pad = wide ? 32 : 24, gap = 16;
@@ -65,7 +66,7 @@ void StatsView::draw(float W, float H) {
 	int mx = 1;
 	for (auto& d : d14) mx = std::max(mx, d.second);
 	float chartH = std::min(260.f, H - FOOTER_H - y - 70);
-	G.text("Страниц в день, последние две недели", pad, y + 10, 16, t.text);
+	G.text(tr("Страниц в день, последние две недели"), pad, y + 10, 16, t.text);
 	float top = y + 40, bw = (W - pad * 2) / 14;
 	if (chartH > 20)
 		for (int i = 0; i < 14; i++) {
@@ -75,7 +76,7 @@ void StatsView::draw(float W, float H) {
 			if (d14[i].second) G.text(std::to_string(d14[i].second), x + bw / 2, top + chartH - bh - 12, 13, t.muted, Align::Center);
 			G.text(d14[i].first, x + bw / 2, top + chartH + 16, 13, i == 13 ? t.text : t.muted, Align::Center);
 		}
-	footer(W, H, {{"B", "Назад"}});
+	footer(W, H, {{"B", tr("Назад")}});
 }
 
 void StatsView::key(Key k) {

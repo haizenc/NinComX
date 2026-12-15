@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "views.h"
 #include <algorithm>
 
@@ -60,7 +61,7 @@ void ConfirmView::draw(float W, float H) {
 	G.text(G.fit(title, 24, w - 48), x + 24, y + 40, 24, t.text);
 	for (size_t i = 0; i < lines.size(); i++) G.text(G.fit(lines[i], 17, w - 48), x + 24, y + 82 + i * 28, 17, t.muted);
 	float bw = (w - 48 - 16) / 2, by = y + h - 72;
-	const std::string labels[] = {"Отмена", yes};
+	const std::string labels[] = {tr("Отмена"), yes};
 	for (int i = 0; i < 2; i++) {
 		float bx = x + 24 + i * (bw + 16);
 		G.fillRR(bx, by, bw, 48, 24, i == sel ? t.accent : t.raised);

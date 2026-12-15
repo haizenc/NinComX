@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "covers.h"
 #include "platform.h"
 #include "util.h"
@@ -152,17 +153,17 @@ void HomeView::draw(float W, float H) {
 	x += G.text("Com", x, 32, 24, t.accent);
 	G.text("X", x, 32, 24, t.text);
 	if (items.empty() && filterIndex() && query.empty()) {
-		G.text(std::string("Нет серий: ") + FILTER_NAMES[filterIndex()], W / 2, H / 2 - 20, 26, t.text, Align::Center);
-		G.text("«−» → Показывать — сменить фильтр", W / 2, H / 2 + 24, 18, t.muted, Align::Center);
+		G.text(std::string(tr("Нет серий: ")) + tr(FILTER_NAMES[filterIndex()]), W / 2, H / 2 - 20, 26, t.text, Align::Center);
+		G.text(tr("«−» → Показывать — сменить фильтр"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
 	} else if (items.empty() && !query.empty()) {
-		G.text("Ничего не найдено: «" + G.fit(query, 26, W - 320) + "»", W / 2, H / 2 - 20, 26, t.text, Align::Center);
-		G.text("B — показать всю библиотеку", W / 2, H / 2 + 24, 18, t.muted, Align::Center);
+		G.text(tr("Ничего не найдено: «") + G.fit(query, 26, W - 320) + "»", W / 2, H / 2 - 20, 26, t.text, Align::Center);
+		G.text(tr("B — показать всю библиотеку"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
 	} else if (items.empty()) {
-		G.text("Библиотека пуста", W / 2, H / 2 - 60, 30, t.text, Align::Center);
-		G.text("Скопируйте комиксы на карту памяти в папку", W / 2, H / 2 - 8, 20, t.muted, Align::Center);
-		G.text(G.fit("sdmc:/comics/Название серии/Глава.cbz", 20, W - 40), W / 2, H / 2 + 28, 20, t.accent, Align::Center);
-		G.text("Подходят CBZ, ZIP, CBR, RAR, 7Z и папки с картинками", W / 2, H / 2 + 70, 18, t.muted, Align::Center);
-		G.text("или загрузите по Wi-Fi: «−» → Загрузка по Wi-Fi", W / 2, H / 2 + 102, 18, t.muted, Align::Center);
+		G.text(tr("Библиотека пуста"), W / 2, H / 2 - 60, 30, t.text, Align::Center);
+		G.text(tr("Скопируйте комиксы на карту памяти в папку"), W / 2, H / 2 - 8, 20, t.muted, Align::Center);
+		G.text(G.fit(tr("sdmc:/comics/Название серии/Глава.cbz"), 20, W - 40), W / 2, H / 2 + 28, 20, t.accent, Align::Center);
+		G.text(tr("Подходят CBZ, ZIP, CBR, RAR, 7Z и папки с картинками"), W / 2, H / 2 + 70, 18, t.muted, Align::Center);
+		G.text(tr("или загрузите по Wi-Fi: «−» → Загрузка по Wi-Fi"), W / 2, H / 2 + 102, 18, t.muted, Align::Center);
 	} else {
 		clampScroll(L);
 		std::string book;
@@ -174,15 +175,15 @@ void HomeView::draw(float W, float H) {
 			if (SDL_Texture* tex = coverTexture(*cs, 44, 62)) G.image(tex, cx + 12, cy + 11, 44, 62);
 			else placeholderCover(cx + 12, cy + 11, 44, 62, cs->title);
 			bool wide = W >= 1000;
-			float btnW = wide ? G.textW("Читать дальше", 17) + 70 : 0;
+			float btnW = wide ? G.textW(tr("Читать дальше"), 17) + 70 : 0;
 			float tx = cx + 74, maxW = cw - 74 - btnW - 24;
 			std::string bname = book == cs->path ? "" : stripExt(baseName(book));
 			{
 				json& names = S["names"];
 				if (names.contains(book) && names[book].is_string()) bname = names[book].get<std::string>();
 			}
-			std::string where = (bname.empty() ? "" : bname + " · ") + "страница " + std::to_string(pr.p + 1) + " из " + std::to_string(pr.n);
-			G.text("ПРОДОЛЖИТЬ ЧТЕНИЕ", tx, cy + 18, 12, t.accent);
+			std::string where = (bname.empty() ? "" : bname + " · ") + trf("страница %d из %d", pr.p + 1, pr.n);
+			G.text(tr("ПРОДОЛЖИТЬ ЧТЕНИЕ"), tx, cy + 18, 12, t.accent);
 			if (wide) {
 				float titleW = std::min(maxW * 0.5f, G.textW(cs->title, 22));
 				G.text(G.fit(cs->title, 22, maxW * 0.5f), tx, cy + 50, 22, t.text);
@@ -193,15 +194,15 @@ void HomeView::draw(float W, float H) {
 				G.fillRR(bx, cy + 18, btnW, 48, 24, t.accent);
 				G.circle(bx + 24, cy + 42, 16, t.on);
 				G.text("A", bx + 24, cy + 42, 15, t.accent, Align::Center);
-				G.text("Читать дальше", bx + 50, cy + 42, 17, t.on);
+				G.text(tr("Читать дальше"), bx + 50, cy + 42, 17, t.on);
 			} else {
 				G.text(G.fit(cs->title, 20, maxW), tx, cy + 42, 20, t.text);
 				G.text(G.fit(where, 14, maxW), tx, cy + 66, 14, t.muted);
 			}
 		}
-		std::string sortName = !query.empty() ? "поиск «" + G.fit(query, 15, W * 0.4f) + "» · B — сбросить" : sget("sort", "recent") == "recent" ? "сначала недавние" : "по названию";
-		if (filterIndex() && query.empty()) sortName += std::string(" · ") + FILTER_NAMES[filterIndex()];
-		float lw = G.text("Библиотека", L.pad, L.gridY - 20, 20, t.text);
+		std::string sortName = !query.empty() ? tr("поиск «") + G.fit(query, 15, W * 0.4f) + tr("» · B — сбросить") : sget("sort", "recent") == "recent" ? tr("сначала недавние") : tr("по названию");
+		if (filterIndex() && query.empty()) sortName += std::string(" · ") + tr(FILTER_NAMES[filterIndex()]);
+		float lw = G.text(tr("Библиотека"), L.pad, L.gridY - 20, 20, t.text);
 		G.text(std::to_string(items.size()) + " · " + sortName, L.pad + lw + 12, L.gridY - 19, 15, t.muted);
 		G.clip(0, L.gridY - 6, W, L.viewH + 6);
 		int first = (int)(scroll / L.tileH) * L.cols;
@@ -210,13 +211,13 @@ void HomeView::draw(float W, float H) {
 		G.unclip();
 	}
 	{
-		const char* st = "Настройки";
+		const char* st = tr("Настройки");
 		float sw = G.textW(st, 15);
 		float kx = W - L.pad - sw - 8 - 26;
 		keyCap("X", kx, HEADER_H / 2, t);
 		G.text(st, kx + 34, HEADER_H / 2, 15, t.muted);
 	}
-	footer(W, H, {{"A", "Открыть"}, {"−", "Меню"}, {"X", "Настройки"}, {"Y", "Поворот экрана"}, {"+", "Выход"}});
+	footer(W, H, {{"A", tr("Открыть")}, {"−", tr("Меню")}, {"X", tr("Настройки")}, {"Y", tr("Поворот экрана")}, {"+", tr("Выход")}});
 }
 
 void HomeView::drawTile(int i, const Layout& L) {
@@ -233,9 +234,9 @@ void HomeView::drawTile(int i, const Layout& L) {
 		float frac = (float)st.done / total;
 		if (total == 1 && st.hasLast) frac = st.last.d ? 1.f : (st.last.p + 1) / (float)std::max(1, st.last.n);
 		if (frac >= 1) {
-			float bw = G.textW("прочитано", 12) + 16;
+			float bw = G.textW(tr("прочитано"), 12) + 16;
 			G.fillRR(x + L.colW - bw - 6, y + 6, bw, 22, 11, hex("#0b0c0f"));
-			G.text("прочитано", x + L.colW - 6 - bw / 2, y + 17, 12, hex("#7fd69a"), Align::Center);
+			G.text(tr("прочитано"), x + L.colW - 6 - bw / 2, y + 17, 12, hex("#7fd69a"), Align::Center);
 		} else if (frac > 0) {
 			G.fillRect(x, y + L.coverH - 5, L.colW, 5, rgba(0, 0, 0, 140));
 			G.fillRect(x, y + L.coverH - 5, L.colW * frac, 5, t.accent);
@@ -248,7 +249,7 @@ void HomeView::open(SeriesPtr s, const std::string& book) {
 	scanSeries(*s);
 	Loc first = firstBook(*s);
 	if (!first.ok()) {
-		app::toast("В этой папке нет комиксов");
+		app::toast(tr("В этой папке нет комиксов"));
 		return;
 	}
 	Loc l = book.empty() ? Loc{} : locate(*s, book);
@@ -334,19 +335,19 @@ void HomeView::selectPath(const std::string& path) {
 
 void HomeView::search() {
 	std::string v;
-	if (!keyboardInput(query, "Найти", "Часть названия серии", 40, v)) return;
+	if (!keyboardInput(query, tr("Найти"), tr("Часть названия серии"), 40, v)) return;
 	query = v;
 	while (!query.empty() && query.back() == ' ') query.pop_back();
 	while (!query.empty() && query[0] == ' ') query.erase(0, 1);
 	refresh();
 	sel = 0;
 	scroll = 0;
-	if (!query.empty() && items.empty()) app::toast("Ничего не найдено");
+	if (!query.empty() && items.empty()) app::toast(tr("Ничего не найдено"));
 }
 
 void HomeView::rename(SeriesPtr s) {
 	std::string v;
-	if (!keyboardInput(s->title, "Готово", "Название в библиотеке (файлы не меняются)", 60, v)) return;
+	if (!keyboardInput(s->title, tr("Готово"), tr("Название в библиотеке (файлы не меняются)"), 60, v)) return;
 	while (!v.empty() && v.back() == ' ') v.pop_back();
 	while (!v.empty() && v[0] == ' ') v.erase(0, 1);
 	if (v.empty() || v == s->title) return;
@@ -356,16 +357,16 @@ void HomeView::rename(SeriesPtr s) {
 	refresh();
 	selectPath(s->path);
 	ensureVisible(layout(app::width(), app::height()));
-	app::toast("Переименовано");
+	app::toast(tr("Переименовано"));
 }
 
 void HomeView::askDelete(SeriesPtr s) {
-	std::vector<std::string> lines = {s->title, s->single ? "Файл удаляется насовсем" : "Папка удаляется целиком, со всеми главами"};
-	app::push(new ConfirmView(this, "Удалить с карты памяти?", lines, "Удалить", [this, s] {
+	std::vector<std::string> lines = {s->title, s->single ? tr("Файл удаляется насовсем") : tr("Папка удаляется целиком, со всеми главами")};
+	app::push(new ConfirmView(this, tr("Удалить с карты памяти?"), lines, tr("Удалить"), [this, s] {
 		logLine("delete series: " + s->path);
 		bool ok = removeTree(s->path) || !pathExists(s->path);
 		if (!ok) {
-			app::showError("Не удалось удалить: " + s->title);
+			app::showError(tr("Не удалось удалить: ") + s->title);
 			return;
 		}
 		forgetTree(s->path);
@@ -383,29 +384,29 @@ void HomeView::askDelete(SeriesPtr s) {
 		clampScroll(layout(app::width(), app::height()));
 		saveState();
 		logLine("delete: done");
-		app::toast("Удалено");
+		app::toast(tr("Удалено"));
 	}));
 }
 
 void HomeView::menu() {
 	SeriesPtr s = sel >= 0 && sel < (int)items.size() ? items[sel] : nullptr;
 	std::vector<MenuView::Item> m;
-	m.push_back({"Поиск по названию…", [this] { search(); }});
+	m.push_back({tr("Поиск по названию…"), [this] { search(); }});
 	if (!query.empty())
-		m.push_back({"Сбросить поиск", [this] {
+		m.push_back({tr("Сбросить поиск"), [this] {
 			             query.clear();
 			             refresh();
 			             sel = 0;
 			             scroll = 0;
 		             }});
-	m.push_back({sget("sort", "recent") == "recent" ? "Сортировать по названию" : "Сортировать: сначала недавние", [this, s] {
+	m.push_back({sget("sort", "recent") == "recent" ? tr("Сортировать по названию") : tr("Сортировать: сначала недавние"), [this, s] {
 		             S["sort"] = sget("sort", "recent") == "recent" ? "name" : "recent";
 		             saveState();
 		             refresh();
 		             if (s) selectPath(s->path);
 		             ensureVisible(layout(app::width(), app::height()));
 	             }});
-	m.push_back({std::string("Показывать: ") + FILTER_NAMES[filterIndex()] + " ›", [this, s] {
+	m.push_back({std::string(tr("Показывать: ")) + tr(FILTER_NAMES[filterIndex()]) + " ›", [this, s] {
 		             int next = (filterIndex() + 1) % 4;
 		             S["filter"] = FILTERS[next];
 		             saveState();
@@ -414,20 +415,20 @@ void HomeView::menu() {
 		             if (s) selectPath(s->path);
 		             scroll = 0;
 		             ensureVisible(layout(app::width(), app::height()));
-		             app::toast(std::string("Показывать: ") + FILTER_NAMES[next]);
+		             app::toast(std::string(tr("Показывать: ")) + tr(FILTER_NAMES[next]));
 	             }});
-	m.push_back({"Статистика чтения", [] { app::push(new StatsView()); }});
-	m.push_back({"Загрузка по Wi-Fi", [] { app::push(new UploadView()); }});
-	m.push_back({"Настройки", [] { app::push(new SettingsView()); }});
+	m.push_back({tr("Статистика чтения"), [] { app::push(new StatsView()); }});
+	m.push_back({tr("Загрузка по Wi-Fi"), [] { app::push(new UploadView()); }});
+	m.push_back({tr("Настройки"), [] { app::push(new SettingsView()); }});
 	if (s) {
-		m.push_back({"Переименовать…", [this, s] { rename(s); }});
-		m.push_back({"Отметить непрочитанным", [this, s] {
+		m.push_back({tr("Переименовать…"), [this, s] { rename(s); }});
+		m.push_back({tr("Отметить непрочитанным"), [this, s] {
 			             forgetTree(s->path, false);
 			             refresh();
 			             selectPath(s->path);
-			             app::toast("Отмечено непрочитанным");
+			             app::toast(tr("Отмечено непрочитанным"));
 		             }});
-		m.push_back({"Удалить с карты памяти…", [this, s] { askDelete(s); }});
+		m.push_back({tr("Удалить с карты памяти…"), [this, s] { askDelete(s); }});
 	}
-	app::push(new MenuView(this, s ? s->title : "Библиотека", m));
+	app::push(new MenuView(this, s ? s->title : tr("Библиотека"), m));
 }

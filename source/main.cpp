@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "app.h"
 #include "library.h"
 #include "platform.h"
@@ -11,7 +12,7 @@
 #include <fstream>
 #include <sstream>
 
-static const char* VERSION = "0.7.0";
+static const char* VERSION = "0.8.0";
 
 #ifndef __SWITCH__
 // ---------- PC test runner: replays a script of inputs and saves screenshots ----------
@@ -158,6 +159,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	loadState();
+	refreshLang();
 	logLine(std::string("--- start native ") + VERSION + " ---");
 	G.init(r);
 	app::init(r, 1280, 720);

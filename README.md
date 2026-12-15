@@ -24,7 +24,8 @@ Reads comics straight from the SD card — no internet, accounts or servers. Bui
 play: portrait mode, pages that follow your finger, large controls, and everything works with
 both the touch screen and the Joy-Cons.
 
-> The interface is currently in Russian.
+The interface is available in English and Russian: it follows the console's system language, or
+pick one in Settings → Display & theme → Language.
 
 ## Features
 
@@ -50,7 +51,7 @@ both the touch screen and the Joy-Cons.
 - Search, sorting, filter by not started / reading / finished
 - Rename, mark as unread, delete from the SD card
 - Reading statistics for the last two weeks
-- 4 themes
+- 4 themes, English and Russian interface
 
 **Wi-Fi upload** — open the address shown on the console in any browser and drop files or whole
 folders. Non-Latin file names are kept.

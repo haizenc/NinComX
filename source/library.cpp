@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "library.h"
 #include "platform.h"
 #include "util.h"
@@ -386,13 +387,13 @@ bool OpenBook::open(std::string& err) {
 
 bool OpenBook::read(int i, std::vector<uint8_t>& out, std::string& err) const {
 	if (i < 0 || i >= (int)pages.size()) {
-		err = "Нет такой страницы";
+		err = tr("Нет такой страницы");
 		return false;
 	}
 	if (arc) return arc->read(arcIdx[i], out, err);
 	if (book.zip) return readZipEntry(book.path, entries[i], out, err);
 	if (!readAll(book.path + "/" + pages[i], out)) {
-		err = "Не удалось прочитать файл: " + pages[i];
+		err = tr("Не удалось прочитать файл: ") + pages[i];
 		return false;
 	}
 	return true;

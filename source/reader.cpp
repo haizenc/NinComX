@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "platform.h"
 #include "util.h"
 #include "views.h"
@@ -58,7 +59,7 @@ ReaderView::ReaderView(SeriesPtr sp, Loc l) : s(std::move(sp)), loc(l) {
 		    bool ok = o->open(err);
 		    if (ok && o->pages.empty()) {
 			    ok = false;
-			    err = "В этой главе нет картинок: " + o->book.title;
+			    err = tr("В этой главе нет картинок: ") + o->book.title;
 		    }
 		    W.toMain([this, al, ok, err, t0] {
 			    if (!*al) return;
@@ -300,7 +301,7 @@ void ReaderView::applySpread() {
 		app::setRotOverride(0);
 		if (spreadShown != index) {
 			spreadShown = index;
-			app::toast("Разворот — поверните консоль", 1800);
+			app::toast(tr("Разворот — поверните консоль"), 1800);
 		}
 	} else if (have || iget("rotation", 0) == 0) {
 		app::setRotOverride(-1);
@@ -393,10 +394,10 @@ void ReaderView::turn(int dir) {
 
 void ReaderView::changeChapter(int dir) {
 	Loc nl = neighbor(*s, loc, dir);
-	if (!nl.ok()) return app::toast(dir > 0 ? "Конец. Дальше глав нет" : "Это первая страница");
+	if (!nl.ok()) return app::toast(dir > 0 ? tr("Конец. Дальше глав нет") : tr("Это первая страница"));
 	if (dir > 0 && !bget("autoNext", true) && app::now() - endAsked > 3000) {
 		endAsked = app::now();
-		return app::toast("Конец главы. Ещё раз — следующая", 2200);
+		return app::toast(tr("Конец главы. Ещё раз — следующая"), 2200);
 	}
 	const Book* next = bookAt(*s, nl);
 	if (!next) return;
@@ -444,7 +445,7 @@ void ReaderView::cycleFit() {
 	applySpread();
 	resetPan();
 	note();
-	app::toast(next == "page" ? "Страница целиком" : next == "width" ? "По ширине экрана" : "Лента: страницы сплошной полосой");
+	app::toast(next == "page" ? tr("Страница целиком") : next == "width" ? tr("По ширине экрана") : tr("Лента: страницы сплошной полосой"));
 }
 
 void ReaderView::scrollBy(float frac) {
@@ -595,7 +596,7 @@ void ReaderView::key(Key k) {
 	else if (k == Key::X) cycleFit();
 	else if (k == Key::Minus) {
 		setSeriesOpt(*s, "rtl", !rtl);
-		app::toast(!rtl ? "Манга: справа налево" : "Комикс: слева направо");
+		app::toast(!rtl ? tr("Манга: справа налево") : tr("Комикс: слева направо"));
 	} else if (k == Key::StickR) {
 		zoom = 1;
 		resetPan();
@@ -706,22 +707,22 @@ std::vector<ReaderView::Quick> ReaderView::quick() {
 	auto marks = marksOf(book.path);
 	bool marked = std::find(marks.begin(), marks.end(), index) != marks.end();
 	std::vector<Quick> q;
-	q.push_back({IC_CROP, "Поля", o.crop, [this, o] {
+	q.push_back({IC_CROP, tr("Поля"), o.crop, [this, o] {
 		             setSeriesOpt(*s, "crop", !o.crop);
 		             resetPan();
-		             app::toast(!o.crop ? "Белые поля обрезаются" : "Страница без обрезки");
+		             app::toast(!o.crop ? tr("Белые поля обрезаются") : tr("Страница без обрезки"));
 	             }});
-	q.push_back({IC_MOON, "Ночь", bget("night", false), [] {
+	q.push_back({IC_MOON, tr("Ночь"), bget("night", false), [] {
 		             S["night"] = !bget("night", false);
 		             saveState();
 	             }});
-	q.push_back({o.rtl ? IC_LEFT : IC_RIGHT, o.rtl ? "Манга" : "Комикс", o.rtl, [this, o] {
+	q.push_back({o.rtl ? IC_LEFT : IC_RIGHT, o.rtl ? tr("Манга") : tr("Комикс"), o.rtl, [this, o] {
 		             setSeriesOpt(*s, "rtl", !o.rtl);
-		             app::toast(!o.rtl ? "Манга: справа налево" : "Комикс: слева направо");
+		             app::toast(!o.rtl ? tr("Манга: справа налево") : tr("Комикс: слева направо"));
 	             }});
-	q.push_back({o.fit == "strip" ? IC_STRIP : o.fit == "width" ? IC_WIDTH : IC_PAGE, o.fit == "strip" ? "Лента" : o.fit == "width" ? "Ширина" : "Целиком",
+	q.push_back({o.fit == "strip" ? IC_STRIP : o.fit == "width" ? IC_WIDTH : IC_PAGE, o.fit == "strip" ? tr("Лента") : o.fit == "width" ? tr("Ширина") : tr("Целиком"),
 	             o.fit != "page", [this] { cycleFit(); }});
-	q.push_back({IC_MARK, "Закладка", marked, [this, marks, marked] {
+	q.push_back({IC_MARK, tr("Закладка"), marked, [this, marks, marked] {
 		             std::vector<int> next;
 		             for (int m : marks)
 			             if (m != index) next.push_back(m);
@@ -731,9 +732,9 @@ std::vector<ReaderView::Quick> ReaderView::quick() {
 		             if (next.empty()) S["marks"].erase(book.path);
 		             else S["marks"][book.path] = next;
 		             saveState();
-		             app::toast(marked ? "Закладка убрана" : "Закладка на странице " + std::to_string(index + 1));
+		             app::toast(marked ? std::string(tr("Закладка убрана")) : trf("Закладка на странице %d", index + 1));
 	             }});
-	q.push_back({IC_ROTATE, "Поворот", false, [this] {
+	q.push_back({IC_ROTATE, tr("Поворот"), false, [this] {
 		             app::cycleRotation();
 		             applySpread();
 		             resetPan();
@@ -1001,7 +1002,7 @@ void ReaderView::drawStrip(float W, float H) {
 			if (it == slots.end()) load(i, false);
 			G.fillRect(0, y, W, h, hex("#111111"));
 			bool err = it != slots.end() && !it->second.error.empty();
-			G.text(err ? "Не удалось открыть страницу" : "Загрузка…", W / 2, y + std::min(h, H) / 2, 22, hex("#a9adb8"), Align::Center);
+			G.text(err ? tr("Не удалось открыть страницу") : tr("Загрузка…"), W / 2, y + std::min(h, H) / 2, 22, hex("#a9adb8"), Align::Center);
 		}
 		y += h;
 	}
@@ -1019,7 +1020,7 @@ void ReaderView::draw(float W, float H) {
 	}
 	G.fillRect(0, 0, W, H, back);
 	if (!ready) {
-		G.text("Загрузка…", W / 2, H / 2, 24, t.muted, Align::Center);
+		G.text(tr("Загрузка…"), W / 2, H / 2, 24, t.muted, Align::Center);
 		return;
 	}
 	auto it = slots.find(index);
@@ -1051,10 +1052,10 @@ void ReaderView::draw(float W, float H) {
 		drawSlot(index, px + swipeX, py, w, h);
 		nightOverlay(W, H);
 	} else if (it != slots.end() && !it->second.error.empty()) {
-		G.text("Не удалось открыть страницу", W / 2, H / 2 - 20, 24, hex("#ff8a80"), Align::Center);
+		G.text(tr("Не удалось открыть страницу"), W / 2, H / 2 - 20, 24, hex("#ff8a80"), Align::Center);
 		G.text(G.fit(it->second.error, 18, W - 60), W / 2, H / 2 + 20, 18, t.muted, Align::Center);
 	} else {
-		G.text("Загрузка…", W / 2, H / 2, 24, t.muted, Align::Center);
+		G.text(tr("Загрузка…"), W / 2, H / 2, 24, t.muted, Align::Center);
 	}
 	int n = pages();
 	if (hud && n) drawHud(W, H);
@@ -1082,7 +1083,7 @@ void ReaderView::drawHud(float W, float H) {
 	G.text(clock, W - 20, 38, 15, t.muted, Align::Right);
 	{
 		// button for the picture settings
-		const char* lbl = "Изображение";
+		const char* lbl = tr("Изображение");
 		float bw = G.textW(lbl, 14) + 8 + 22 + 10 + 16;
 		float bx = W - 20 - cw - bw;
 		G.fillRR(bx, 20, bw, 36, 18, t.raised);
@@ -1126,7 +1127,7 @@ void ReaderView::drawHud(float W, float H) {
 	// page number
 	std::string num = std::to_string(index + 1);
 	int mins = minutesLeft();
-	std::string rest = " из " + std::to_string(n) + (mins ? " · осталось около " + std::to_string(mins) + " мин" : "");
+	std::string rest = trf(" из %d", n) + (mins ? " · " + trf("осталось около %d мин", mins) : "");
 	float nw = G.textW(num, 26), rw = G.textW(rest, 16);
 	G.text(num, (W - nw - rw) / 2, h.numY, 26, t.text);
 	G.text(rest, (W - nw - rw) / 2 + nw, h.numY + 3, 16, t.muted);

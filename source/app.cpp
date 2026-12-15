@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "app.h"
 #include "library.h"
 #include "platform.h"
@@ -92,7 +93,7 @@ void cycleRotation() {
 	saveState();
 	if (top()) top()->enter();
 	static const char* names[] = {"Горизонтально", "Вертикально (правый край вверх)", "Вертикально (левый край вверх)"};
-	toast(names[r]);
+	toast(tr(names[r]));
 }
 
 float width() { return rot() == 0 ? (float)PW : (float)PH; }
@@ -335,9 +336,9 @@ static void drawFrame() {
 	}
 	if (!fatal.empty()) {
 		G.fillRect(0, H / 2 - 90, W, 180, rgba(60, 0, 0, 240));
-		G.text("Ошибка", W / 2, H / 2 - 50, 28, hex("#ff8a80"), Align::Center);
+		G.text(tr("Ошибка"), W / 2, H / 2 - 50, 28, hex("#ff8a80"), Align::Center);
 		G.text(G.fit(fatal, 22, W - 60), W / 2, H / 2, 22, rgba(255, 255, 255), Align::Center);
-		G.text("Нажмите любую кнопку", W / 2, H / 2 + 50, 20, rgba(187, 187, 187), Align::Center);
+		G.text(tr("Нажмите любую кнопку"), W / 2, H / 2 + 50, 20, rgba(187, 187, 187), Align::Center);
 	}
 	SDL_SetRenderTarget(R, nullptr);
 	SDL_SetRenderDrawColor(R, 0, 0, 0, 255);

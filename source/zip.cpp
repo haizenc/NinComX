@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "zip.h"
 #include "util.h"
 #include <cstring>
@@ -33,14 +34,14 @@ bool readZipIndex(const std::string& path, std::vector<ZipEntry>& out, std::stri
 	out.clear();
 	long long size = fileSize(path);
 	if (size < 22) {
-		err = "Файл не найден или пуст: " + baseName(path);
+		err = tr("Файл не найден или пуст: ") + baseName(path);
 		return false;
 	}
 	uint64_t tailLen = (uint64_t)std::min<long long>(size, 65557);
 	uint64_t tailStart = (uint64_t)size - tailLen;
 	std::vector<uint8_t> tail;
 	if (!readRange(path, tailStart, tailLen, tail)) {
-		err = "Не удалось прочитать файл: " + baseName(path);
+		err = tr("Не удалось прочитать файл: ") + baseName(path);
 		return false;
 	}
 	long eocd = -1;
@@ -50,7 +51,7 @@ bool readZipIndex(const std::string& path, std::vector<ZipEntry>& out, std::stri
 			break;
 		}
 	if (eocd < 0) {
-		err = "Это не ZIP-архив или он повреждён";
+		err = tr("Это не ZIP-архив или он повреждён");
 		return false;
 	}
 	uint64_t count = u16(&tail[eocd + 10]);
@@ -72,7 +73,7 @@ bool readZipIndex(const std::string& path, std::vector<ZipEntry>& out, std::stri
 	if (cdOff >= tailStart && cdOff + cdSize <= (uint64_t)size) cd = &tail[cdOff - tailStart];
 	else {
 		if (!readRange(path, cdOff, cdSize, cdBuf)) {
-			err = "Повреждённое оглавление архива";
+			err = tr("Повреждённое оглавление архива");
 			return false;
 		}
 		cd = cdBuf.data();
@@ -108,7 +109,7 @@ bool readZipIndex(const std::string& path, std::vector<ZipEntry>& out, std::stri
 
 bool readZipEntry(const std::string& path, const ZipEntry& e, std::vector<uint8_t>& out, std::string& err) {
 	if (e.method != 0 && e.method != 8) {
-		err = "Неподдерживаемое сжатие в архиве: " + e.name;
+		err = tr("Неподдерживаемое сжатие в архиве: ") + e.name;
 		return false;
 	}
 	// One read for the local header and (usually) the whole entry.
@@ -118,7 +119,7 @@ bool readZipEntry(const std::string& path, const ZipEntry& e, std::vector<uint8_
 	if (size >= 0 && e.offset + want > (uint64_t)size) want = (uint64_t)size - e.offset;
 	std::vector<uint8_t> buf;
 	if (!readRange(path, e.offset, want, buf) || buf.size() < 30 || u32(buf.data()) != 0x04034b50) {
-		err = "Повреждённая запись в архиве: " + e.name;
+		err = tr("Повреждённая запись в архиве: ") + e.name;
 		return false;
 	}
 	uint64_t skip = 30 + u16(&buf[26]) + u16(&buf[28]);
@@ -127,7 +128,7 @@ bool readZipEntry(const std::string& path, const ZipEntry& e, std::vector<uint8_
 	if (skip + e.csize <= buf.size()) data = buf.data() + skip;
 	else {
 		if (!readRange(path, e.offset + skip, e.csize, more)) {
-			err = "Не удалось прочитать запись: " + e.name;
+			err = tr("Не удалось прочитать запись: ") + e.name;
 			return false;
 		}
 		data = more.data();
@@ -139,7 +140,7 @@ bool readZipEntry(const std::string& path, const ZipEntry& e, std::vector<uint8_
 	z_stream zs;
 	memset(&zs, 0, sizeof zs);
 	if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) {
-		err = "Ошибка распаковки";
+		err = tr("Ошибка распаковки");
 		return false;
 	}
 	out.resize(e.usize ? e.usize : e.csize * 4 + 1024);
@@ -155,7 +156,7 @@ bool readZipEntry(const std::string& path, const ZipEntry& e, std::vector<uint8_
 	size_t got = zs.total_out;
 	inflateEnd(&zs);
 	if (rc != Z_STREAM_END) {
-		err = "Повреждённые данные в архиве: " + e.name;
+		err = tr("Повреждённые данные в архиве: ") + e.name;
 		return false;
 	}
 	out.resize(got);

@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "arc.h"
 #include "platform.h"
 #include <archive.h>
@@ -19,7 +20,7 @@ bool ArcReader::reopen(std::string& err) {
 	archive_read_support_format_all(a);
 	archive_read_support_filter_all(a);
 	if (archive_read_open_filename(a, sdPath(path).c_str(), 256 * 1024) != ARCHIVE_OK) {
-		err = std::string("Не удалось открыть архив: ") + (archive_error_string(a) ? archive_error_string(a) : "");
+		err = std::string(tr("Не удалось открыть архив: ")) + (archive_error_string(a) ? archive_error_string(a) : "");
 		closeArc();
 		return false;
 	}
@@ -41,7 +42,7 @@ bool ArcReader::open(const std::string& p, std::vector<std::string>& names, std:
 		archive_read_data_skip(a);
 	}
 	if (r != ARCHIVE_EOF) {
-		err = std::string("Архив повреждён или не поддерживается: ") + (archive_error_string(a) ? archive_error_string(a) : "");
+		err = std::string(tr("Архив повреждён или не поддерживается: ")) + (archive_error_string(a) ? archive_error_string(a) : "");
 		closeArc();
 		return false;
 	}
@@ -75,7 +76,7 @@ bool ArcReader::read(int idx, std::vector<uint8_t>& out, std::string& err) {
 			archive_entry* e;
 			int r = archive_read_next_header(a, &e);
 			if (r != ARCHIVE_OK && r != ARCHIVE_WARN) {
-				err = "В архиве нет такой страницы";
+				err = tr("В архиве нет такой страницы");
 				closeArc();
 				return false;
 			}
@@ -96,7 +97,7 @@ bool ArcReader::read(int idx, std::vector<uint8_t>& out, std::string& err) {
 			closeArc();
 			// a checksum complaint after all the bytes arrived: the picture itself is usually fine
 			if (curSize < 0 || (long long)out.size() != curSize) {
-				err = "Не удалось распаковать страницу: " + why;
+				err = tr("Не удалось распаковать страницу: ") + why;
 				return false;
 			}
 			logLine("archive warning (" + why + "): " + path + " #" + std::to_string(idx));

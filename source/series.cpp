@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "covers.h"
 #include "platform.h"
 #include "util.h"
@@ -8,9 +9,9 @@
 static constexpr float ROW_H = 58;
 
 static const char* fitName(const std::string& f) {
-	if (f == "width") return "по ширине";
-	if (f == "strip") return "лента (вебтун)";
-	return "страница целиком";
+	if (f == "width") return tr("по ширине");
+	if (f == "strip") return tr("лента (вебтун)");
+	return tr("страница целиком");
 }
 
 SeriesView::SeriesView(SeriesPtr sp) : s(std::move(sp)) {
@@ -53,12 +54,12 @@ void SeriesView::draw(float W, float H) {
 	auto& books = list();
 	Stats st = statsFor(s->path);
 	int total = totalFor(*s);
-	std::string read = total > 0 ? "Прочитано " + std::to_string(st.done) + " из " + std::to_string(total) : "Прочитано глав: " + std::to_string(st.done);
+	std::string read = total > 0 ? trf("Прочитано %d из %d", st.done, total) : trf("Прочитано глав: %d", st.done);
 	float frac = total > 0 ? (float)st.done / total : 0;
-	header(W, s->title, vols() ? "томов: " + std::to_string(s->groups.size()) : "глав: " + std::to_string(books.size()));
+	header(W, s->title, vols() ? trf("томов: %d", (int)s->groups.size()) : trf("глав: %d", (int)books.size()));
 	Loc rl = resumeLoc(*s);
 	const Book* rb = bookAt(*s, rl);
-	std::string cont = "Продолжить: " + (rb ? rb->title : std::string());
+	std::string cont = tr("Продолжить: ") + (rb ? rb->title : std::string());
 	if (g.wide) {
 		float x = 32, y = HEADER_H + 24;
 		if (SDL_Texture* tex = coverTexture(*s, 127, 180)) G.image(tex, x, y, 127, 180);
@@ -71,9 +72,9 @@ void SeriesView::draw(float W, float H) {
 		SeriesOpt o = seriesOpt(*s);
 		float oy = y + 264;
 		G.fillRR(x, oy, 300, 146, 12, t.card);
-		G.text("ДЛЯ ЭТОЙ СЕРИИ", x + 16, oy + 22, 12, t.muted);
+		G.text(tr("ДЛЯ ЭТОЙ СЕРИИ"), x + 16, oy + 22, 12, t.muted);
 		std::pair<const char*, std::string> rows[] = {
-		    {"Направление", o.rtl ? "справа налево" : "слева направо"}, {"Режим", fitName(o.fit)}, {"Обрезка полей", o.crop ? "включена" : "выключена"}};
+		    {tr("Направление"), o.rtl ? tr("справа налево") : tr("слева направо")}, {tr("Режим"), fitName(o.fit)}, {tr("Обрезка полей"), o.crop ? tr("включена") : tr("выключена")}};
 		for (int i = 0; i < 3; i++) {
 			G.text(rows[i].first, x + 16, oy + 56 + i * 32, 15, t.muted);
 			G.text(rows[i].second, x + 284, oy + 56 + i * 32, 15, t.text, Align::Right);
@@ -94,7 +95,7 @@ void SeriesView::draw(float W, float H) {
 	if (vols()) {
 		G.clip(g.listX, g.chipsY, g.listW, 48);
 		std::vector<float> widths;
-		for (auto& gr : s->groups) widths.push_back(G.textW(gr.name.empty() ? "Без тома" : gr.name, 15) + 36);
+		for (auto& gr : s->groups) widths.push_back(G.textW(gr.name.empty() ? tr("Без тома") : gr.name, 15) + 36);
 		float before = 0;
 		for (int i = 0; i < group; i++) before += widths[i] + 8;
 		float shift = std::max(0.f, before + widths[group] - g.listW);
@@ -103,7 +104,7 @@ void SeriesView::draw(float W, float H) {
 			bool on = (int)i == group;
 			chips.push_back({x, widths[i]});
 			G.fillRR(x, g.chipsY, widths[i], 44, 22, on ? t.ibg : t.card);
-			G.text(s->groups[i].name.empty() ? "Без тома" : s->groups[i].name, x + widths[i] / 2, g.chipsY + 22, 15, on ? t.itx : t.muted, Align::Center);
+			G.text(s->groups[i].name.empty() ? tr("Без тома") : s->groups[i].name, x + widths[i] / 2, g.chipsY + 22, 15, on ? t.itx : t.muted, Align::Center);
 			x += widths[i] + 8;
 		}
 		G.unclip();
@@ -124,10 +125,10 @@ void SeriesView::draw(float W, float H) {
 		std::string status;
 		Color color = t.muted;
 		if (has && pr.d) {
-			status = "прочитано";
+			status = tr("прочитано");
 			color = t.ok;
 		} else if (has) {
-			status = "стр. " + std::to_string(pr.p + 1) + " из " + std::to_string(pr.n);
+			status = trf("стр. %d из %d", pr.p + 1, pr.n);
 			color = t.accent;
 		}
 		float sw = status.empty() ? 0 : G.textW(status, 15) + 16;
@@ -135,8 +136,8 @@ void SeriesView::draw(float W, float H) {
 		if (!status.empty()) G.text(status, g.listX + g.listW - 20, y + ROW_H / 2, 15, color, Align::Right);
 	}
 	G.unclip();
-	std::vector<std::pair<std::string, std::string>> hints = {{"A", "Читать"}, {"X", "Прочитано"}, {"−", "Удалить"}, {"B", "Назад"}};
-	if (vols()) hints.push_back({"L / R", "Тома"});
+	std::vector<std::pair<std::string, std::string>> hints = {{"A", tr("Читать")}, {"X", tr("Прочитано")}, {"−", tr("Удалить")}, {"B", tr("Назад")}};
+	if (vols()) hints.push_back({"L / R", tr("Тома")});
 	footer(W, H, hints);
 }
 
@@ -208,16 +209,16 @@ void SeriesView::askDelete() {
 	auto& books = list();
 	if (sel < 0 || sel >= (int)books.size()) return;
 	Book b = books[sel];
-	std::vector<std::string> lines = {b.title, b.zip ? "Файл удаляется насовсем, восстановить его нельзя" : "Папка с картинками удаляется насовсем"};
-	app::push(new ConfirmView(this, "Удалить с карты памяти?", lines, "Удалить", [this, b] {
+	std::vector<std::string> lines = {b.title, b.zip ? tr("Файл удаляется насовсем, восстановить его нельзя") : tr("Папка с картинками удаляется насовсем")};
+	app::push(new ConfirmView(this, tr("Удалить с карты памяти?"), lines, tr("Удалить"), [this, b] {
 		logLine("delete chapter: " + b.path);
 		Loc fl = firstBook(*s);
 		const Book* fb = bookAt(*s, fl);
 		bool first = fb && fb->path == b.path;
-		if (!removeTree(b.path) && pathExists(b.path)) return app::showError("Не удалось удалить: " + b.title);
+		if (!removeTree(b.path) && pathExists(b.path)) return app::showError(tr("Не удалось удалить: ") + b.title);
 		forgetTree(b.path);
 		if (first || b.path == s->path) dropCover(s->path);
-		app::toast("Удалено");
+		app::toast(tr("Удалено"));
 		if (b.path == s->path) {
 			libraryDirty = true;
 			return app::pop();

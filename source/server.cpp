@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "server.h"
 #include "library.h"
 #include "platform.h"
@@ -65,6 +66,56 @@ const d=$('drop');d.ondragover=e=>{e.preventDefault();d.className='on'};d.ondrag
 d.ondrop=async e=>{e.preventDefault();d.className='';const out=[];const ents=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);if(!ents.length)return add([...e.dataTransfer.files].map(f=>({f,rel:[]})));for(const en of ents)await walk(en,[],out);add(out)};
 </script></body></html>)HTML";
 
+static const char* PAGE_EN = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NinComX — upload</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b0c0f;color:#f2f0ea;margin:0;padding:24px;max-width:720px;margin:auto}
+h1{font-size:24px}label{display:block;margin:16px 0 6px;color:#a9adb8}
+select,input[type=text]{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2f333d;background:#181a20;color:inherit;font-size:16px}
+input[type=text]{margin-top:8px}
+#dest{margin-top:16px;padding:12px 14px;border-radius:10px;background:#181a20;color:#a9adb8}#dest b{color:#f2f0ea;word-break:break-all}
+#drop{margin-top:16px;padding:36px 16px;border:2px dashed #2f333d;border-radius:14px;text-align:center;color:#a9adb8}
+#drop.on{border-color:#ff6b4a;color:#f2f0ea}
+button{margin-top:12px;padding:12px 20px;border-radius:22px;border:0;background:#ff6b4a;color:#14110f;font-size:16px;font-weight:600}
+li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff8a80}.ok{color:#7fd69a}small{display:block;color:#a9adb8}.hint{color:#a9adb8;font-size:14px}
+</style></head><body>
+<h1>Upload comics to Switch</h1>
+<label for="series">Series</label>
+<select id="series"></select><input type="text" id="seriesNew" placeholder="New series name" hidden>
+<label for="vol">Volume (folder inside the series)</label>
+<select id="vol"></select><input type="text" id="volNew" placeholder="New volume name" hidden>
+<div id="dest">Files will be saved to the SD card in the folder<br><b id="path"></b></div>
+<div id="drop">Drop CBZ, ZIP, CBR, RAR or 7Z files here, or a whole folder<br><button id="pick" type="button">Choose files</button> <button id="pickDir" type="button">Choose folder</button></div>
+<p class="hint">A folder is uploaded with its structure. If no series is selected above, the folder becomes a series and its subfolders become volumes. If a series is selected, the folder becomes a volume in it.</p>
+<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+<ul id="list"></ul>
+<script>
+const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z)$/i;
+function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
+function fillSeries(){const s=$('series');s.innerHTML='';opt(s,'','— straight into the library, no series —');for(const x of tree)opt(s,'e:'+x.name,x.title);opt(s,'new','New series…');fillVol()}
+function fillVol(){const v=$('vol'),sv=$('series').value;v.innerHTML='';opt(v,'','— no volume —');const x=tree.find(t=>'e:'+t.name===sv);if(x)for(const n of x.vols)opt(v,'e:'+n.name,n.title);if(sv)opt(v,'new','New volume…');v.disabled=!sv;upd()}
+function cur(){const sv=$('series').value,vv=$('vol').value;const s=sv==='new'?$('seriesNew').value.trim():sv.slice(2);const v=!s?'':vv==='new'?$('volNew').value.trim():vv.slice(2);return{s,v}}
+function upd(){$('seriesNew').hidden=$('series').value!=='new';$('volNew').hidden=$('vol').value!=='new';const{s,v}=cur();$('path').textContent='comics'+(s?'/'+s:'')+(v?'/'+v:'')}
+$('series').onchange=fillVol;$('vol').onchange=upd;$('seriesNew').oninput=upd;$('volNew').oninput=upd;
+fetch('/api/tree').then(r=>r.json()).then(a=>{tree=a;fillSeries()}).catch(()=>fillSeries());
+let queue=[],busy=false;
+function place(rel){const{s,v}=cur();if(!rel.length)return{s,v};if(s)return{s,v:rel.join(' - ')};return{s:rel[0],v:rel.slice(1).join(' - ')}}
+function add(list){list.sort((a,b)=>(a.rel.join('/')+'/'+a.f.name).localeCompare(b.rel.join('/')+'/'+b.f.name,undefined,{numeric:true}));
+for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|txt|xml|json)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — skipped: CBZ, ZIP, CBR, RAR or 7Z required';$('list').appendChild(li)}continue}const{s,v}=place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='queued → comics'+(s?'/'+s:'')+(v?'/'+v:'');$('list').appendChild(li);queue.push({f,li,s,v})}run()}
+function run(){if(busy||!queue.length)return;busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
+x.open('PUT','/upload?series='+encodeURIComponent(s)+'&vol='+encodeURIComponent(v)+'&name='+encodeURIComponent(f.name));
+x.upload.onprogress=e=>{li.querySelector('progress').value=e.loaded/e.total};
+x.onload=()=>{const ok=x.status===200;li.className=ok?'ok':'err';li.firstChild.textContent=f.name+(ok?' — done':' — error');li.querySelector('small').textContent=ok?'saved: '+x.responseText:x.responseText;const p=li.querySelector('progress');if(p)p.remove();busy=false;run()};
+x.onerror=()=>{li.className='err';li.firstChild.textContent=f.name+' — connection lost';busy=false;run()};
+x.send(f)}
+function walk(entry,rel,out){return new Promise(res=>{if(entry.isFile){entry.file(f=>{out.push({f,rel});res()},()=>res())}else if(entry.isDirectory){const rd=entry.createReader();const next=()=>rd.readEntries(async es=>{if(!es.length)return res();for(const e of es)await walk(e,rel.concat(entry.name),out);next()},()=>res());next()}else res()})}
+$('pick').onclick=()=>$('files').click();$('pickDir').onclick=()=>$('dir').click();
+$('files').onchange=e=>{add([...e.target.files].map(f=>({f,rel:[]})));e.target.value=''};
+$('dir').onchange=e=>{add([...e.target.files].map(f=>({f,rel:f.webkitRelativePath.split('/').slice(0,-1)})));e.target.value=''};
+const d=$('drop');d.ondragover=e=>{e.preventDefault();d.className='on'};d.ondragleave=()=>d.className='';
+d.ondrop=async e=>{e.preventDefault();d.className='';const out=[];const ents=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);if(!ents.length)return add([...e.dataTransfer.files].map(f=>({f,rel:[]})));for(const en of ents)await walk(en,[],out);add(out)};
+</script></body></html>)HTML";
+
 static bool sendAll(int c, const char* p, size_t n) {
 	while (n) {
 		ssize_t k = send(c, p, n, 0);
@@ -100,12 +151,12 @@ static std::string jsonStr(const std::string& s) { return json(validUtf8(s.data(
 bool UploadServer::start(int port, std::map<std::string, std::string> nm, std::string& err) {
 	names = std::move(nm);
 	if (!netInit()) {
-		err = "Сеть недоступна";
+		err = tr("Сеть недоступна");
 		return false;
 	}
 	fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0) {
-		err = "Не удалось открыть сокет";
+		err = tr("Не удалось открыть сокет");
 		return false;
 	}
 	int one = 1;
@@ -115,7 +166,7 @@ bool UploadServer::start(int port, std::map<std::string, std::string> nm, std::s
 	a.sin_port = htons((uint16_t)port);
 	a.sin_addr.s_addr = htonl(INADDR_ANY);
 	if (bind(fd, (sockaddr*)&a, sizeof a) < 0 || listen(fd, 4) < 0) {
-		err = "Порт " + std::to_string(port) + " занят (" + strerror(errno) + ")";
+		err = trf("Порт %d занят (%s)", port, strerror(errno));
 		close(fd);
 		fd = -1;
 		return false;
@@ -230,13 +281,13 @@ void UploadServer::handle(int c) {
 			i = amp + 1;
 		}
 	}
-	if (method == "GET" && path == "/") return respond(c, 200, "text/html; charset=utf-8", PAGE);
+	if (method == "GET" && path == "/") return respond(c, 200, "text/html; charset=utf-8", langEn() ? PAGE_EN : PAGE);
 	if (method == "GET" && path == "/api/tree") return respond(c, 200, "application/json", tree());
 	if (method == "PUT" && path == "/upload") {
 		if (expect) sendAll(c, "HTTP/1.1 100 Continue\r\n\r\n", 25);
 		std::string resp;
 		bool ok = upload(c, q, len, body, resp);
-		return respond(c, ok ? 200 : (resp.empty() ? 500 : 400), "text/plain; charset=utf-8", resp.empty() ? "ошибка" : resp);
+		return respond(c, ok ? 200 : (resp.empty() ? 500 : 400), "text/plain; charset=utf-8", resp.empty() ? tr("ошибка") : resp);
 	}
 	respond(c, 404, "text/plain", "not found");
 }
@@ -250,11 +301,11 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 	std::string origVol = origSeries.empty() ? "" : cleanName(get("vol"));
 	std::string name = asciiName(origName), series = asciiName(origSeries), vol = series.empty() ? "" : asciiName(origVol);
 	if (name.empty() || kindOf(name) != Kind::Zip) {
-		resp = "нужен файл .cbz, .zip, .cbr, .rar или .7z";
+		resp = tr("нужен файл .cbz, .zip, .cbr, .rar или .7z");
 		return false;
 	}
 	if (len <= 0) {
-		resp = "пустой файл";
+		resp = tr("пустой файл");
 		return false;
 	}
 	std::string rel = "comics" + (series.empty() ? "" : "/" + series) + (vol.empty() ? "" : "/" + vol);
@@ -288,7 +339,7 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 	mkdirs(dir);
 	remove(sdPath(tmp).c_str());
 	FILE* f = fopen(sdPath(tmp).c_str(), "wb");
-	if (!f) return fail("не удалось создать файл на карте памяти");
+	if (!f) return fail(tr("не удалось создать файл на карте памяти"));
 	std::vector<char> fbuf(256 * 1024);
 	setvbuf(f, fbuf.data(), _IOFBF, fbuf.size());
 	long long got = 0;
@@ -312,11 +363,11 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 		}
 	}
 	if (fclose(f) != 0) wErr = true;
-	if (wErr) return fail("ошибка записи на карту памяти (нет места?)");
-	if (got != len) return fail("файл получен не полностью");
+	if (wErr) return fail(tr("ошибка записи на карту памяти (нет места?)"));
+	if (got != len) return fail(tr("файл получен не полностью"));
 	remove(sdPath(dest).c_str());
-	if (rename(sdPath(tmp).c_str(), sdPath(dest).c_str()) != 0) return fail("не удалось переименовать файл");
-	if (fileSize(dest) != len) return fail("файл не появился на карте памяти");
+	if (rename(sdPath(tmp).c_str(), sdPath(dest).c_str()) != 0) return fail(tr("не удалось переименовать файл"));
+	if (fileSize(dest) != len) return fail(tr("файл не появился на карте памяти"));
 	std::vector<std::pair<std::string, std::string>> nm;
 	if (origName != name) nm.push_back({dest, stripExt(origName)});
 	if (!series.empty() && origSeries != series) nm.push_back({"sdmc:/comics/" + series, origSeries});

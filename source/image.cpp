@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "image.h"
 #include <SDL.h>
 #include <SDL_image.h>
@@ -13,13 +14,13 @@ bool decodeImage(const uint8_t* data, size_t n, Img& out, std::string& err) {
 	SDL_RWops* rw = SDL_RWFromConstMem(data, (int)n);
 	SDL_Surface* s = rw ? IMG_Load_RW(rw, 1) : nullptr;
 	if (!s) {
-		err = std::string("Не удалось открыть картинку: ") + IMG_GetError();
+		err = std::string(tr("Не удалось открыть картинку: ")) + IMG_GetError();
 		return false;
 	}
 	SDL_Surface* c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
 	SDL_FreeSurface(s);
 	if (!c) {
-		err = "Не хватает памяти для картинки";
+		err = tr("Не хватает памяти для картинки");
 		return false;
 	}
 	out.w = c->w;

@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "views.h"
 #include <algorithm>
 #include <cmath>
@@ -67,13 +68,13 @@ std::vector<Cat>& cats() {
 	    {"Чтение",
 	     {
 	         {"Направление чтения по умолчанию", "В панели читалки можно задать своё для каждой серии", RowKind::Choice,
-	          [] { return std::string(bget("rtl", true) ? "справа налево" : "слева направо"); }, nullptr, [](int) { flip("rtl", true); }},
-	         {"Масштаб по умолчанию", "Как страница вписывается в экран", RowKind::Choice, [] { return std::string(FIT_NAMES[fitIndex()]); }, nullptr,
+	          [] { return std::string(tr(bget("rtl", true) ? "справа налево" : "слева направо")); }, nullptr, [](int) { flip("rtl", true); }},
+	         {"Масштаб по умолчанию", "Как страница вписывается в экран", RowKind::Choice, [] { return std::string(tr(FIT_NAMES[fitIndex()])); }, nullptr,
 	          [](int d) { S["fit"] = FITS[(fitIndex() + d + 3) % 3]; }},
 	         {"Обрезка полей", "Убирает белые края скана, страница становится крупнее", RowKind::Toggle, nullptr,
 	          [] { return bget("crop", true) ? 1.0 : 0.0; }, [](int) { flip("crop", true); }},
 	         {"Развороты", "Широкая страница: повернуть экран или показать по половинкам", RowKind::Choice,
-	          [] { return std::string(SPREAD_NAMES[spreadIndex()]); }, nullptr, [](int d) { S["spreads"] = SPREADS[(spreadIndex() + d + 3) % 3]; }},
+	          [] { return std::string(tr(SPREAD_NAMES[spreadIndex()])); }, nullptr, [](int d) { S["spreads"] = SPREADS[(spreadIndex() + d + 3) % 3]; }},
 	         {"Управление одной рукой", "Вертикальный хват: листать всеми кнопками нижнего Joy-Con", RowKind::Toggle, nullptr,
 	          [] { return bget("oneHand", false) ? 1.0 : 0.0; }, [](int) { flip("oneHand", false); }},
 	         {"Переход к следующей главе", "В конце главы открывать следующую без вопроса", RowKind::Toggle, nullptr,
@@ -81,6 +82,19 @@ std::vector<Cat>& cats() {
 	     }},
 	    {"Экран и тема",
 	     {
+	         {"Язык / Language", "Язык интерфейса и страницы загрузки", RowKind::Choice,
+	          [] {
+		          std::string l = sget("lang", "auto");
+		          return std::string(l == "en" ? "English" : l == "ru" ? tr("русский") : tr("как в системе"));
+	          },
+	          nullptr,
+	          [](int d) {
+		          static const char* L[] = {"auto", "ru", "en"};
+		          std::string l = sget("lang", "auto");
+		          int i = l == "ru" ? 1 : l == "en" ? 2 : 0;
+		          S["lang"] = L[(i + d + 3) % 3];
+		          refreshLang();
+	          }},
 	         {"Тема оформления", "Меняет меню и панели. Страница комикса всегда на чёрном фоне", RowKind::Theme, nullptr, nullptr,
 	          [](int d) { S["theme"] = THEME_IDS[(themeIndex() + d + 4) % 4]; }},
 	         {"Ночной режим", "Затемнение и тёплый оттенок поверх страницы", RowKind::Toggle, nullptr, [] { return bget("night", false) ? 1.0 : 0.0; },
@@ -93,7 +107,7 @@ std::vector<Cat>& cats() {
 	         {"Ориентация экрана", "Кнопка Y поворачивает экран в любой момент", RowKind::Choice,
 	          [] {
 		          static const char* n[] = {"горизонтально", "вертикально, правый край вверх", "вертикально, левый край вверх"};
-		          return std::string(n[std::clamp(iget("rotation", 0), 0, 2)]);
+		          return std::string(tr(n[std::clamp(iget("rotation", 0), 0, 2)]));
 	          },
 	          nullptr, [](int) { app::cycleRotation(); }},
 	     }},
@@ -101,16 +115,16 @@ std::vector<Cat>& cats() {
 	     {
 	         signedSlider("Яркость", "Светлее или темнее страницы", "bright"),
 	         signedSlider("Контраст", "Бледный скан станет чётче, слишком тёмный — мягче", "contrast"),
-	         {"Резкость", "Подчёркивает линии и мелкий текст", RowKind::Choice, [] { return std::string(SHARP_NAMES[std::clamp(iget("sharpen", 0), 0, 2)]); },
+	         {"Резкость", "Подчёркивает линии и мелкий текст", RowKind::Choice, [] { return std::string(tr(SHARP_NAMES[std::clamp(iget("sharpen", 0), 0, 2)])); },
 	          nullptr, [](int d) { S["sharpen"] = (std::clamp(iget("sharpen", 0), 0, 2) + d + 3) % 3; }},
 	         {"Фон под цвет страницы", "Поля вокруг страницы того же цвета, что её края, а не чёрные", RowKind::Toggle, nullptr,
 	          [] { return bget("smartBg", true) ? 1.0 : 0.0; }, [](int) { flip("smartBg", true); }},
-	         {"Сбросить", "Яркость и контраст по нулям, резкость выключена", RowKind::Action, [] { return std::string("Сбросить"); }, nullptr,
+	         {"Сбросить", "Яркость и контраст по нулям, резкость выключена", RowKind::Action, [] { return std::string(tr("Сбросить")); }, nullptr,
 	          [](int) {
 		          S["bright"] = 0.0;
 		          S["contrast"] = 0.0;
 		          S["sharpen"] = 0;
-		          app::toast("Изображение сброшено");
+		          app::toast(tr("Изображение сброшено"));
 	          }},
 	     }},
 	};
@@ -130,7 +144,7 @@ SettingsView::Geo SettingsView::geo(float W) {
 void SettingsView::draw(float W, float H) {
 	const Theme& t = T();
 	Geo g = geo(W);
-	header(W, "Настройки", "NinComX 0.7");
+	header(W, tr("Настройки"), "NinComX 0.8");
 	auto& cs = cats();
 	for (size_t i = 0; i < cs.size(); i++) {
 		bool on = (int)i == cat;
@@ -140,11 +154,11 @@ void SettingsView::draw(float W, float H) {
 				G.fillRR(32, y, 240, 48, 12, t.raised);
 				G.fillRR(32, y + 8, 4, 32, 2, t.accent);
 			}
-			G.text(cs[i].name, 50, y + 24, 16, on ? t.text : t.muted);
+			G.text(tr(cs[i].name), 50, y + 24, 16, on ? t.text : t.muted);
 		} else {
 			float tw = (W - 48 - (cs.size() - 1) * 8) / cs.size(), x = 24 + i * (tw + 8);
 			G.fillRR(x, HEADER_H + 12, tw, 44, 22, on ? t.ibg : t.card);
-			G.text(cs[i].name, x + tw / 2, HEADER_H + 34, 15, on ? t.itx : t.muted, Align::Center);
+			G.text(tr(cs[i].name), x + tw / 2, HEADER_H + 34, 15, on ? t.itx : t.muted, Align::Center);
 		}
 	}
 	float y = g.y;
@@ -157,8 +171,8 @@ void SettingsView::draw(float W, float H) {
 		if (on) G.strokeRR(g.x, y, g.w, h - 8, 12, t.accent, 2);
 		std::string choice = r.kind == RowKind::Choice ? "‹ " + r.text() + " ›" : r.kind == RowKind::Action ? r.text() : "";
 		float rightW = r.kind == RowKind::Theme ? 0 : r.kind == RowKind::Toggle ? 72 : r.kind == RowKind::Slider ? 250 : std::min(g.w * 0.5f, G.textW(choice, 16) + 20);
-		G.text(G.fit(r.title, 17, g.w - 40 - rightW), g.x + 20, y + 22, 17, t.text);
-		G.text(G.fit(r.desc, 14, g.w - 40 - rightW), g.x + 20, y + 44, 14, t.muted);
+		G.text(G.fit(tr(r.title), 17, g.w - 40 - rightW), g.x + 20, y + 22, 17, t.text);
+		G.text(G.fit(tr(r.desc), 14, g.w - 40 - rightW), g.x + 20, y + 44, 14, t.muted);
 		float cy = y + 30, rx = g.x + g.w - 20;
 		if (r.kind == RowKind::Toggle) {
 			bool v = r.value() > 0.5;
@@ -188,12 +202,12 @@ void SettingsView::draw(float W, float H) {
 				G.strokeRR(sx + 8, sy + 28, sw - 16, 18, 5, th.accent, 2);
 				G.fillRR(sx + 8, sy + 72, std::min(60.f, sw * 0.45f), 6, 3, th.text);
 				G.fillRR(sx + sw - 8 - 30, sy + 68, 30, 12, 6, th.accent);
-				G.text(G.fit(THEME_NAMES[k], 14, sw), sx, sy + 110, 14, k == cur ? t.text : t.muted);
+				G.text(G.fit(tr(THEME_NAMES[k]), 14, sw), sx, sy + 110, 14, k == cur ? t.text : t.muted);
 			}
 		}
 		y += h;
 	}
-	footer(W, H, {{"A", "Изменить"}, {"L / R", "Раздел"}, {"B", "Назад"}});
+	footer(W, H, {{"A", tr("Изменить")}, {"L / R", tr("Раздел")}, {"B", tr("Назад")}});
 }
 
 void SettingsView::change(int dir) {

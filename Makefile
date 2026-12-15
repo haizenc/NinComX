@@ -18,7 +18,7 @@ DATA        := data
 INCLUDES    := source ext
 APP_TITLE   := NinComX
 APP_AUTHOR  := titan
-APP_VERSION := 0.7.0
+APP_VERSION := 0.8.0
 ICON        := icon.jpg
 
 PKGCONF     := $(PORTLIBS)/bin/aarch64-none-elf-pkg-config
