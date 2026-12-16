@@ -39,3 +39,39 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: nincomx.nro
+
+  # Docker Hub sometimes refuses to give GitHub the devkitPro image: then install devkitPro directly
+  build-without-docker:
+    needs: build
+    if: failure()
+    runs-on: ubuntu-latest
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITA64: /opt/devkitpro/devkitA64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install devkitPro
+        run: |
+          wget -q https://apt.devkitpro.org/install-devkitpro-pacman
+          chmod +x install-devkitpro-pacman
+          sudo ./install-devkitpro-pacman
+          for i in 1 2 3 4 5; do
+            sudo dkp-pacman -Sy --noconfirm --needed switch-dev switch-sdl2 switch-sdl2_image switch-libarchive switch-curl && break
+            sleep 30
+          done
+          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitA64/bin" >> $GITHUB_PATH
+
+      - name: Build
+        run: make -j$(nproc)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nincomx
+          path: nincomx.nro
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: nincomx.nro
