@@ -23,6 +23,8 @@ void logLine(const std::string& s) {
 static PadState pad;
 static bool plOk = false, psmOk = false;
 
+static bool romfsOn = true;
+
 void platformInit() {
 	padConfigureInput(1, HidNpadStyleSet_NpadStandard);
 	padInitializeDefault(&pad);
@@ -35,7 +37,7 @@ void platformInit() {
 }
 
 void platformExit() {
-	romfsExit();
+	romfsRelease();
 	appletSetMediaPlaybackState(false);
 	if (psmOk) psmExit();
 	if (plOk) plExit();
@@ -68,6 +70,13 @@ void platformInput(RawInput& in) {
 std::string sdPath(const std::string& p) { return p; }
 
 std::string romfsPath(const std::string& rel) { return "romfs:/" + rel; }
+void romfsRelease() {
+	if (romfsOn) romfsExit();
+	romfsOn = false;
+}
+void romfsReacquire() {
+	if (!romfsOn) romfsOn = R_SUCCEEDED(romfsInit());
+}
 
 std::vector<std::pair<const uint8_t*, size_t>> systemFonts() {
 	std::vector<std::pair<const uint8_t*, size_t>> out;
@@ -149,6 +158,8 @@ std::string romfsPath(const std::string& rel) {
 	const char* r = getenv("NCX_ROMFS");
 	return std::string(r ? r : "./romfs") + "/" + rel;
 }
+void romfsRelease() {}
+void romfsReacquire() {}
 void platformExit() {}
 void platformInput(RawInput&) {}
 

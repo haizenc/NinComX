@@ -42,6 +42,9 @@ void platformInput(RawInput& in);
 std::string sdPath(const std::string& p);
 /** Path of a file bundled with the app (romfs on the console). */
 std::string romfsPath(const std::string& rel);
+/** Unmounts / mounts again the bundled files: the console keeps the NRO open (locked) while they are mounted. */
+void romfsRelease();
+void romfsReacquire();
 void logLine(const std::string& s);
 /** TrueType fonts to use, in fallback order. */
 std::vector<std::pair<const uint8_t*, size_t>> systemFonts();

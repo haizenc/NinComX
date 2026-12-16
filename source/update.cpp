@@ -6,6 +6,7 @@
 #include "views.h"
 #include "worker.h"
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -178,6 +179,55 @@ bool looksLikeNro(const std::string& path, long long size) {
 }
 } // namespace
 
+/** Writes src over dst byte by byte. */
+static bool copyOver(const std::string& src, const std::string& dst) {
+	FILE* in = fopen(src.c_str(), "rb");
+	if (!in) return false;
+	FILE* out = fopen(dst.c_str(), "wb");
+	if (!out) {
+		fclose(in);
+		return false;
+	}
+	std::vector<char> buf(256 * 1024);
+	bool ok = true;
+	size_t n;
+	while ((n = fread(buf.data(), 1, buf.size(), in)) > 0)
+		if (fwrite(buf.data(), 1, n, out) != n) {
+			ok = false;
+			break;
+		}
+	fclose(in);
+	if (fclose(out) != 0) ok = false;
+	return ok;
+}
+
+/** Puts the downloaded NRO in place of the running one (main thread: the bundled files are unmounted for it). */
+static bool install(const std::string& tmp, const std::string& target, std::string& err) {
+	std::string dst = sdPath(target), old = sdPath(target + ".old");
+	// the console keeps the NRO open while its bundled files (fonts) are mounted, and an open file cannot be renamed
+	romfsRelease();
+	remove(old.c_str());
+	bool moved = rename(dst.c_str(), old.c_str()) == 0;
+	if (!moved && copyOver(tmp, dst)) {
+		// could not move the old file away, but could write over it
+		remove(tmp.c_str());
+		romfsReacquire();
+		return true;
+	}
+	if (rename(tmp.c_str(), dst.c_str()) != 0) {
+		int code = errno;
+		if (moved) rename(old.c_str(), dst.c_str());
+		romfsReacquire();
+		remove(tmp.c_str());
+		err = std::string(tr("не удалось заменить файл приложения")) + " (" + std::to_string(code) + ")";
+		return false;
+	}
+	remove(old.c_str());
+	// fonts not loaded yet would come from the new file now: the app has to be restarted anyway
+	romfsReacquire();
+	return true;
+}
+
 bool newerVersion(const std::string& remote, const std::string& local) { return versionParts(remote) > versionParts(local); }
 
 // ---------- the screen ----------
@@ -243,23 +293,18 @@ void UpdateView::start() {
 			    long long n = fileSize(target + ".new");
 			    if (!looksLikeNro(tmp, n)) ok = false, e = tr("скачанный файл повреждён");
 		    }
-		    if (ok) {
-			    std::string dst = sdPath(target), old = sdPath(target + ".old");
-			    remove(old.c_str());
-			    rename(dst.c_str(), old.c_str());
-			    if (rename(tmp.c_str(), dst.c_str()) != 0) {
-				    rename(old.c_str(), dst.c_str());
-				    ok = false;
-				    e = tr("не удалось заменить файл приложения");
-			    } else
-				    remove(old.c_str());
+		    if (!ok) {
+			    remove(tmp.c_str());
+			    logLine("update failed: " + e);
 		    }
-		    if (!ok) remove(tmp.c_str());
-		    logLine(ok ? "update installed: " + tag + " -> " + target : "update failed: " + e);
-		    W.toMain([this, al, ok, e] {
+		    W.toMain([this, al, ok, e, tag, target, tmp] {
+			    bool done = ok;
+			    std::string why = e;
+			    if (done) done = install(tmp, target, why);
+			    logLine(done ? "update installed: " + tag + " -> " + target : "update failed: " + why);
 			    if (!*al) return;
-			    st = ok ? Done : Failed;
-			    err = e;
+			    st = done ? Done : Failed;
+			    err = why;
 			    app::invalidate();
 		    });
 	    },
