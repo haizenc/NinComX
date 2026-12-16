@@ -30,6 +30,9 @@ struct Block {
 	int chars = 0; // number of bytes of text
 };
 
+/** The text of a block, all runs together (byte offsets match the typesetter). */
+std::string blockText(const Block& b);
+
 struct Chapter {
 	std::string title, file;
 	std::vector<Block> blocks;

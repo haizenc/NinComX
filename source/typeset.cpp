@@ -22,9 +22,9 @@ struct Word {
 struct Ctx {
 	const TypeSettings& ts;
 	int bodyPx;
-	bool serif;
+	int family;
 	int pxFor(uint8_t style, int base) const { return (style & (ST_SUP | ST_SMALL)) ? std::max(8, (int)std::lround(base * 0.68f)) : base; }
-	float segW(const Seg& s, int base) const { return BF.width(BookFonts::face(serif, s.style), s.text, pxFor(s.style, base)); }
+	float segW(const Seg& s, int base) const { return BF.width(BookFonts::face(family, s.style), s.text, pxFor(s.style, base)); }
 	float wordW(const Word& w, int base) const {
 		float x = 0;
 		for (auto& s : w.segs) x += segW(s, base);
@@ -153,7 +153,7 @@ std::vector<Line> breakLines(const Ctx& c, const Block& b, int base, float lineW
 	std::vector<Line> lines;
 	Line cur;
 	cur.indent = indent;
-	float spaceW = BF.advance(BookFonts::face(c.serif, 0), ' ', base);
+	float spaceW = BF.advance(BookFonts::face(c.family, 0), ' ', base);
 	auto finish = [&](bool last) {
 		cur.last = last;
 		lines.push_back(cur);
@@ -204,7 +204,7 @@ std::vector<Line> breakLines(const Ctx& c, const Block& b, int base, float lineW
 				while (k < s.text.size()) {
 					size_t st = k;
 					uint32_t cp = nextCodepoint(s.text, k);
-					float a2 = BF.advance(BookFonts::face(c.serif, s.style), cp, c.pxFor(s.style, base));
+					float a2 = BF.advance(BookFonts::face(c.family, s.style), cp, c.pxFor(s.style, base));
 					if (x + a2 > avail && x > 0) {
 						left.segs.push_back({s.text.substr(st), s.style, s.link});
 						cut = true;
@@ -236,7 +236,7 @@ std::vector<Page> paginate(const BookDoc& doc, int chapter, const TypeSettings& 
 	pages.push_back(Page());
 	if (chapter < 0 || chapter >= (int)doc.chapters.size()) return pages;
 	const Chapter& ch = doc.chapters[chapter];
-	Ctx c{ts, ts.px, ts.serif};
+	Ctx c{ts, ts.px, ts.family};
 	float contentW = (float)(ts.W - ts.mx * 2);
 	float top = (float)ts.my, bottom = (float)(ts.H - ts.my);
 	float y = top;
@@ -314,7 +314,7 @@ std::vector<Page> paginate(const BookDoc& doc, int chapter, const TypeSettings& 
 		}
 		y += before;
 		float asc, desc;
-		BF.vmetrics(BookFonts::face(ts.serif, 0), base, asc, desc);
+		BF.vmetrics(BookFonts::face(ts.family, 0), base, asc, desc);
 		for (size_t li = 0; li < lines.size(); li++) {
 			Line& L = lines[li];
 			if (y + lineH > bottom + 0.5f) newPage(bi, L.offset);
@@ -327,15 +327,16 @@ std::vector<Page> paginate(const BookDoc& doc, int chapter, const TypeSettings& 
 			if (align == 2) x0 += (avail - L.width) / 2;
 			else if (align == 3) x0 += avail - L.width;
 			else if (align == 0 && !L.last && L.spaces > 0) extra = (avail - L.width) / L.spaces;
-			float spaceW = BF.advance(BookFonts::face(ts.serif, 0), ' ', base);
+			float spaceW = BF.advance(BookFonts::face(ts.family, 0), ' ', base);
 			float x = x0;
 			for (size_t wi = 0; wi < L.words.size(); wi++) {
 				const Word& w = L.words[wi];
+				int segOff = w.offset;
 				for (auto& s : w.segs) {
 					Frag f;
 					f.kind = Frag::Text;
 					f.text = s.text;
-					f.face = (uint8_t)BookFonts::face(ts.serif, s.style);
+					f.face = (uint8_t)BookFonts::face(ts.family, s.style);
 					f.px = (uint8_t)bc.pxFor(s.style, base);
 					f.x = x;
 					f.y = baseY - ((s.style & ST_SUP) ? base * 0.33f : 0);
@@ -344,6 +345,8 @@ std::vector<Page> paginate(const BookDoc& doc, int chapter, const TypeSettings& 
 					f.link = s.link;
 					f.dim = s.link >= 0;
 					f.block = bi;
+					f.off = segOff;
+					segOff += (int)s.text.size();
 					// merge with the previous piece when nothing differs (fewer draw calls)
 					Frag* prev = pages.back().frags.empty() ? nullptr : &pages.back().frags.back();
 					if (prev && prev->kind == Frag::Text && prev->face == f.face && prev->px == f.px && prev->link == f.link && std::fabs(prev->y - f.y) < 0.1f &&

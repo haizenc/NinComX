@@ -15,11 +15,11 @@ TARGET      := nincomx
 BUILD       := build
 SOURCES     := source
 DATA        := data
-ROMFS       := romfs
+ROMFS       := assets
 INCLUDES    := source ext
 APP_TITLE   := NinComX
 APP_AUTHOR  := titan
-APP_VERSION := 0.9.0
+APP_VERSION := 0.10.0
 ICON        := icon.jpg
 
 PKGCONF     := $(PORTLIBS)/bin/aarch64-none-elf-pkg-config
@@ -35,7 +35,12 @@ ARCHIVE_LIBS := $(shell $(PKGCONF) --libs --static libarchive 2>/dev/null)
 ifeq ($(strip $(ARCHIVE_LIBS)),)
 ARCHIVE_LIBS := -larchive -lexpat -llzma -llz4 -lzstd -lbz2 -lz
 endif
-LIBS     := $(ARCHIVE_LIBS) `$(PKGCONF) --libs --static SDL2_image sdl2` -lz -lnx
+# libcurl (in-app update over HTTPS, through the console's own SSL service)
+CURL_LIBS := $(shell $(PKGCONF) --libs --static libcurl 2>/dev/null)
+ifeq ($(strip $(CURL_LIBS)),)
+CURL_LIBS := -lcurl -lz
+endif
+LIBS     := $(CURL_LIBS) $(ARCHIVE_LIBS) `$(PKGCONF) --libs --static SDL2_image sdl2` -lz -lnx
 LIBDIRS  := $(PORTLIBS) $(LIBNX)
 
 #---------------------------------------------------------------------------------

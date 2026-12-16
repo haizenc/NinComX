@@ -21,10 +21,10 @@ jobs:
         # pkg.devkitpro.org sometimes refuses CI requests for a moment: retry, then use what the image has
         run: |
           for i in 1 2 3 4 5; do
-            dkp-pacman -Sy --noconfirm --needed switch-sdl2 switch-sdl2_image switch-libarchive && exit 0
+            dkp-pacman -Sy --noconfirm --needed switch-sdl2 switch-sdl2_image switch-libarchive switch-curl && exit 0
             sleep 20
           done
-          test -f "$DEVKITPRO/portlibs/switch/lib/libarchive.a"
+          test -f "$DEVKITPRO/portlibs/switch/lib/libarchive.a" && test -f "$DEVKITPRO/portlibs/switch/lib/libcurl.a"
 
       - name: Build
         run: make -j$(nproc)

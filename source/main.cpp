@@ -5,6 +5,7 @@
 #include "library.h"
 #include "platform.h"
 #include "views.h"
+#include "util.h"
 #include "worker.h"
 #include <SDL.h>
 #include <SDL_image.h>
@@ -14,7 +15,13 @@
 #include <fstream>
 #include <sstream>
 
-static const char* VERSION = "0.9.0";
+static const char* VERSION = "0.10.0";
+const char* appVersion() {
+#ifndef __SWITCH__
+	if (const char* v = getenv("NCX_VER")) return v;
+#endif
+	return VERSION;
+}
 
 #ifndef __SWITCH__
 // ---------- PC test runner: replays a script of inputs and saves screenshots ----------
@@ -141,8 +148,11 @@ static void runScript(const char* file) {
 #endif
 
 int main(int argc, char** argv) {
-	(void)argc;
-	(void)argv;
+	// the NRO being run, replaced by the in-app update
+	if (argc > 0 && argv && argv[0]) {
+		std::string a = argv[0];
+		if (a.rfind("sdmc:/", 0) == 0 && a.size() > 4 && lowerAscii(a.substr(a.size() - 4)) == ".nro") gNroPath = a;
+	}
 #ifndef __SWITCH__
 	setenv("SDL_VIDEODRIVER", "dummy", 0);
 #endif

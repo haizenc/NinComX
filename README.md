@@ -50,20 +50,29 @@ pick one in Settings → Display & theme → Language.
 - EPUB, FB2, FB2.ZIP and TXT (UTF-8 or Windows-1251), in a separate library tab
 - Proper typesetting: justified text, Russian and English hyphenation, italics and bold,
   headings, poems, epigraphs and pictures from the book
-- PT Serif and PT Sans, adjustable size, line spacing, margins and paragraph style
+- Six built-in typefaces with Cyrillic (PT Serif, PT Sans, Spectral, Old Standard, IBM Plex Serif,
+  Fira Sans), plus your own `.ttf` / `.otf` fonts from `switch/nincomx/fonts/`
+- Adjustable size, line spacing, margins and paragraph style
 - Four page colours (paper, sepia, grey, night) plus the night mode tint
 - Table of contents, footnotes in a pop-up, slider through the whole book
+- Bookmarks with a ribbon on the page, and full-text search through the whole book
+  (case and ё/е insensitive) with the hit marked on the page
+- Time left to the end of the chapter and of the book, from your own reading speed
 - Remembers the exact paragraph, even after changing the font or rotating the screen
 
 **Library**
 - "Continue reading", covers, progress per series and chapter
 - Search, sorting, filter by not started / reading / finished
 - Rename, mark as unread, delete from the SD card
-- Reading statistics for the last two weeks
+- Reading statistics for the last two weeks, separately for comics and books
 - 4 themes, English and Russian interface
 
 **Wi-Fi upload** — open the address shown on the console in any browser and drop files or whole
-folders. Non-Latin file names are kept.
+folders. Non-Latin file names are kept. The same page downloads a backup of your progress,
+bookmarks and settings, and restores it.
+
+**Updates** — menu → *Check for updates* downloads the latest release from GitHub and replaces
+the NRO in place; restart the app to open the new version.
 
 <p align="center">
   <img src="docs/screenshots/04-series.jpg" width="32%">
@@ -74,6 +83,10 @@ folders. Non-Latin file names are kept.
   <img src="docs/screenshots/09-books.jpg" width="32%">
   <img src="docs/screenshots/10-book-page.jpg" width="32%">
   <img src="docs/screenshots/11-book-panel.jpg" width="32%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/12-book-spectral.jpg" width="49%">
+  <img src="docs/screenshots/13-book-search.jpg" width="49%">
 </p>
 <p align="center">
   <img src="docs/screenshots/02-reader.jpg" width="32%">
@@ -110,14 +123,20 @@ Progress, bookmarks and settings are stored in `switch/nincomx/state.json`, the 
 To launch the app like a game, create a forwarder, for example with
 [switch-nsp-forwarder](https://github.com/TooTallNate/switch-nsp-forwarder) right on the console.
 Pick `switch/nincomx.nro` and install the resulting NSP with DBI or Goldleaf (sigpatches are
-required). To update the app later, just replace `nincomx.nro`.
+required). To update the app later, use *Check for updates* in the menu or replace `nincomx.nro`.
+
+### Your own fonts
+
+Put `.ttf` or `.otf` files into `switch/nincomx/fonts/`. Files of one family are grouped by name:
+`Literata-Regular.ttf`, `Literata-Bold.ttf`, `Literata-Italic.ttf`, `Literata-BoldItalic.ttf`.
+Static fonts work best; for a variable font only its default style is used.
 
 ## Controls
 
 | Where | Button | Action |
 |---|---|---|
 | Library | A / B | open / back |
-| | − | menu: search, sort, filter, statistics, Wi-Fi, rename, delete |
+| | − | menu: search, sort, filter, statistics, updates, Wi-Fi, rename, delete |
 | | X | settings |
 | | Y | rotate the screen |
 | | + | exit |
@@ -132,8 +151,9 @@ required). To update the app later, just replace `nincomx.nro`.
 | Panel | ↓, then ← → and A | quick buttons |
 | | − | image settings |
 | Book | ← → / L R / swipe / tap the edges | turn pages |
-| | A or tap in the middle | panel: contents, font size, typeface, page colour |
-| | X | table of contents |
+| | A or tap in the middle | panel: contents, bookmark, font size, typeface, page colour |
+| | X | contents, bookmarks and search (L / R switch tabs) |
+| | press the right stick | add or remove a bookmark |
 | | − | book settings |
 | | tap a footnote mark | show the note |
 
@@ -142,7 +162,7 @@ required). To update the app later, just replace `nincomx.nro`.
 You need [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the Switch component.
 
 ```sh
-dkp-pacman -S switch-sdl2 switch-sdl2_image switch-libarchive
+dkp-pacman -S switch-sdl2 switch-sdl2_image switch-libarchive switch-curl
 make
 ```
 
@@ -154,9 +174,15 @@ the file to a release automatically.
 - [libnx](https://github.com/switchbrew/libnx) and [devkitPro](https://devkitpro.org)
 - [SDL2](https://www.libsdl.org) and SDL2_image (zlib)
 - [libarchive](https://www.libarchive.org) (BSD) — CBR, 7Z, TAR
+- [libcurl](https://curl.se) (curl license) — in-app update
 - [stb_truetype and stb_image_write](https://github.com/nothings/stb) (public domain / MIT)
 - [nlohmann/json](https://github.com/nlohmann/json) (MIT)
-- [PT Serif and PT Sans](https://fonts.google.com/specimen/PT+Serif) by ParaType (SIL Open Font License, see `romfs/fonts/OFL.txt`)
+- Book fonts, all under the SIL Open Font License (see `assets/fonts/*/OFL.txt`):
+  [PT Serif and PT Sans](https://fonts.google.com/specimen/PT+Serif) by ParaType,
+  [Spectral](https://fonts.google.com/specimen/Spectral) by Production Type,
+  [Old Standard TT](https://fonts.google.com/specimen/Old+Standard+TT) by Alexey Kryukov,
+  [IBM Plex Serif](https://fonts.google.com/specimen/IBM+Plex+Serif) by IBM,
+  [Fira Sans](https://fonts.google.com/specimen/Fira+Sans) by Carrois Apostrophe
 - Hyphenation patterns from [hyph-utf8](https://www.hyphenation.org/tex): Russian by Alexander I. Lebedev (LPPL), US English by Gerard D.C. Kuiken (see `ext/hyph/patterns.inc`)
 - The Nintendo Switch system font for interface text
 

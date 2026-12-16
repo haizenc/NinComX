@@ -6,12 +6,22 @@
 #include <unordered_map>
 #include <vector>
 
-/** Fonts for book text: PT Serif and PT Sans in four styles, the system font as a fallback. */
+/** A typeface for book text: built in (romfs) or added by the user (sdmc:/switch/nincomx/fonts). */
+struct FontFamily {
+	std::string id, name;
+	bool user = false;
+	std::string files[4]; // regular, bold, italic, bold italic ("" = missing)
+};
+
+/** Fonts for book text in four styles; the system font is the fallback for missing characters. */
 class BookFonts {
 public:
 	bool init();
-	/** Face index: 0..3 serif (regular, bold, italic, bold italic), 4..7 sans. */
-	static int face(bool serif, uint8_t style);
+	const std::vector<FontFamily>& families() const { return fams; }
+	/** Index of a family by its id; legacy "serif" / "sans" are understood. 0 if unknown. */
+	int familyIndex(const std::string& id) const;
+	/** Face index for a family and a text style (bold +1, italic +2). */
+	static int face(int family, uint8_t style);
 	/** Width of a character (thread-safe). */
 	float advance(int face, uint32_t cp, int px);
 	float width(int face, const std::string& s, int px);
@@ -23,17 +33,19 @@ public:
 
 private:
 	struct Face;
-	std::vector<Face*> faces;    // 8 book faces (may be null)
+	std::vector<FontFamily> fams;
+	std::vector<Face*> faces; // family * 4 + style, loaded on first use
+	std::vector<bool> tried;
 	std::vector<Face*> fallback; // system fonts
 	std::mutex m;
 	std::unordered_map<uint64_t, float> adv;
 	struct Glyph {
 		SDL_Texture* tex = nullptr;
 		int w = 0, h = 0, xoff = 0, yoff = 0;
-		float adv = 0;
 	};
 	std::unordered_map<uint64_t, Glyph> glyphs;
-	Face* pick(int face, uint32_t cp, int& gi);
+	Face* faceAt(int face); // needs m
+	Face* pick(int face, uint32_t cp, int& gi); // needs m
 	const Glyph& glyph(int face, uint32_t cp, int px);
 };
 

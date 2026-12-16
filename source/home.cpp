@@ -412,6 +412,7 @@ void HomeView::menu() {
 		             app::toast(std::string(tr("Показывать: ")) + tr(FILTER_NAMES[next]));
 	             }});
 	m.push_back({tr("Статистика чтения"), [] { app::push(new StatsView()); }});
+	m.push_back({tr("Проверить обновления"), [] { app::push(new UpdateView()); }});
 	m.push_back({tr("Загрузка по Wi-Fi"), [] { app::push(new UploadView()); }});
 	m.push_back({tr("Настройки"), [] { app::push(new SettingsView()); }});
 	if (s) {

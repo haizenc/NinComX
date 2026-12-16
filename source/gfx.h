@@ -42,6 +42,8 @@ public:
 	void image(SDL_Texture* t, float x, float y, float w, float h, const SDL_Rect* src = nullptr, uint8_t alpha = 255);
 	void clip(float x, float y, float w, float h);
 	void unclip();
+	/** A filled polygon, drawn as a fan around (cx, cy). */
+	void fan(const std::vector<SDL_FPoint>& pts, float cx, float cy, Color c);
 
 private:
 	struct Glyph {
@@ -54,7 +56,6 @@ private:
 	std::unordered_map<uint64_t, Glyph> glyphs;
 	const Glyph& glyph(uint32_t cp, int px);
 	float ascent(int px);
-	void fan(const std::vector<SDL_FPoint>& pts, float cx, float cy, Color c);
 };
 
 extern Gfx G;

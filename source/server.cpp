@@ -1,4 +1,7 @@
+#include <future>
+#include <functional>
 #include "i18n.h"
+#include "app.h"
 #include "server.h"
 #include "bookdoc.h"
 #include "library.h"
@@ -40,6 +43,10 @@ li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff
 <p class="hint">Папка загружается вместе со структурой. Если серия выше не выбрана, папка станет серией, а её подпапки — томами. Если серия выбрана, папка станет томом в ней. Книги всегда сохраняются в папку books.</p>
 <input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
 <ul id="list"></ul>
+<h2 style="margin-top:40px">Резервная копия</h2>
+<p class="hint">Прогресс чтения, закладки, статистика и настройки — всё, что хранится в state.json. Сохраните копию перед переустановкой или чтобы перенести прогресс на другую карту памяти.</p>
+<a href="/api/state" download><button type="button">Скачать копию</button></a> <button id="restore" type="button">Восстановить из файла</button>
+<input type="file" id="stf" accept=".json,application/json" hidden><p id="stmsg" class="hint"></p>
 <script>
 const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt)$/i;
 function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
@@ -65,6 +72,8 @@ $('files').onchange=e=>{add([...e.target.files].map(f=>({f,rel:[]})));e.target.v
 $('dir').onchange=e=>{add([...e.target.files].map(f=>({f,rel:f.webkitRelativePath.split('/').slice(0,-1)})));e.target.value=''};
 const d=$('drop');d.ondragover=e=>{e.preventDefault();d.className='on'};d.ondragleave=()=>d.className='';
 d.ondrop=async e=>{e.preventDefault();d.className='';const out=[];const ents=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);if(!ents.length)return add([...e.dataTransfer.files].map(f=>({f,rel:[]})));for(const en of ents)await walk(en,[],out);add(out)};
+$('restore').onclick=()=>$('stf').click();
+$('stf').onchange=async()=>{const f=$('stf').files[0];$('stf').value='';if(!f)return;if(!confirm('Заменить текущий прогресс, закладки и настройки данными из «'+f.name+'»?'))return;$('stmsg').textContent='Восстановление…';try{const r=await fetch('/api/state',{method:'PUT',body:f});$('stmsg').textContent=r.ok?'Готово: прогресс и настройки восстановлены':'Ошибка: '+await r.text()}catch(e){$('stmsg').textContent='Связь прервалась'}};
 </script></body></html>)HTML";
 
 static const char* PAGE_EN = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -90,6 +99,10 @@ li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff
 <p class="hint">A folder is uploaded with its structure. If no series is selected above, the folder becomes a series and its subfolders become volumes. If a series is selected, the folder becomes a volume in it. Books always go to the books folder.</p>
 <input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
 <ul id="list"></ul>
+<h2 style="margin-top:40px">Backup</h2>
+<p class="hint">Reading progress, bookmarks, statistics and settings: everything kept in state.json. Save a copy before reinstalling or to move your progress to another memory card.</p>
+<a href="/api/state" download><button type="button">Download backup</button></a> <button id="restore" type="button">Restore from file</button>
+<input type="file" id="stf" accept=".json,application/json" hidden><p id="stmsg" class="hint"></p>
 <script>
 const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt)$/i;
 function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
@@ -115,6 +128,8 @@ $('files').onchange=e=>{add([...e.target.files].map(f=>({f,rel:[]})));e.target.v
 $('dir').onchange=e=>{add([...e.target.files].map(f=>({f,rel:f.webkitRelativePath.split('/').slice(0,-1)})));e.target.value=''};
 const d=$('drop');d.ondragover=e=>{e.preventDefault();d.className='on'};d.ondragleave=()=>d.className='';
 d.ondrop=async e=>{e.preventDefault();d.className='';const out=[];const ents=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);if(!ents.length)return add([...e.dataTransfer.files].map(f=>({f,rel:[]})));for(const en of ents)await walk(en,[],out);add(out)};
+$('restore').onclick=()=>$('stf').click();
+$('stf').onchange=async()=>{const f=$('stf').files[0];$('stf').value='';if(!f)return;if(!confirm('Replace the current progress, bookmarks and settings with "'+f.name+'"?'))return;$('stmsg').textContent='Restoring…';try{const r=await fetch('/api/state',{method:'PUT',body:f});$('stmsg').textContent=r.ok?'Done: progress and settings restored':'Error: '+await r.text()}catch(e){$('stmsg').textContent='Connection lost'}};
 </script></body></html>)HTML";
 
 static bool sendAll(int c, const char* p, size_t n) {
@@ -127,12 +142,23 @@ static bool sendAll(int c, const char* p, size_t n) {
 	return true;
 }
 
-static void respond(int c, int code, const std::string& type, const std::string& body) {
-	const char* msg = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 404 ? "Not Found" : "Internal Server Error";
-	char head[256];
-	snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", code, msg,
-	         type.c_str(), body.size());
+static void respond(int c, int code, const std::string& type, const std::string& body, const std::string& extra = "") {
+	const char* msg = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 404 ? "Not Found" : code == 413 ? "Payload Too Large" : "Internal Server Error";
+	char head[512];
+	snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\n%s\r\n", code, msg,
+	         type.c_str(), body.size(), extra.c_str());
 	if (sendAll(c, head, strlen(head))) sendAll(c, body.data(), body.size());
+}
+
+/** Runs fn on the main thread and waits for it (the state belongs to the main thread). */
+static bool onMain(std::function<void()> fn) {
+	auto done = std::make_shared<std::promise<void>>();
+	auto fut = done->get_future();
+	W.toMain([fn, done] {
+		fn();
+		done->set_value();
+	});
+	return fut.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
 }
 
 static std::string urlDecode(const std::string& s) {
@@ -284,6 +310,42 @@ void UploadServer::handle(int c) {
 	}
 	if (method == "GET" && path == "/") return respond(c, 200, "text/html; charset=utf-8", langEn() ? PAGE_EN : PAGE);
 	if (method == "GET" && path == "/api/tree") return respond(c, 200, "application/json", tree());
+	if (method == "GET" && path == "/api/state") {
+		auto out = std::make_shared<std::string>();
+		if (!onMain([out] { *out = S.dump(1, '\t', false, json::error_handler_t::replace); })) return respond(c, 500, "text/plain", "busy");
+		char name[96];
+		time_t now = time(nullptr);
+		struct tm lt;
+		localtime_r(&now, &lt);
+		strftime(name, sizeof name, "nincomx-backup-%Y-%m-%d.json", &lt);
+		return respond(c, 200, "application/json", *out, std::string("Content-Disposition: attachment; filename=\"") + name + "\"\r\n");
+	}
+	if (method == "PUT" && path == "/api/state") {
+		if (expect) sendAll(c, "HTTP/1.1 100 Continue\r\n\r\n", 25);
+		if (len <= 0 || len > 32 * 1024 * 1024) return respond(c, 413, "text/plain; charset=utf-8", tr("файл слишком большой или пустой"));
+		while ((long long)body.size() < len) {
+			ssize_t k = recv(c, buf, sizeof buf, 0);
+			if (k <= 0) break;
+			body.append(buf, (size_t)k);
+		}
+		if ((long long)body.size() < len) return respond(c, 400, "text/plain; charset=utf-8", tr("файл получен не полностью"));
+		json parsed = json::parse(body, nullptr, false);
+		if (parsed.is_discarded() || !parsed.is_object()) return respond(c, 400, "text/plain; charset=utf-8", tr("это не резервная копия NinComX"));
+		bool looks = false;
+		for (const char* k : {"progress", "books", "stats", "lang", "tab", "names", "bk_px", "fit", "lastBook", "bmarks"})
+			if (parsed.contains(k)) looks = true;
+		if (!looks) return respond(c, 400, "text/plain; charset=utf-8", tr("это не резервная копия NinComX"));
+		auto st = std::make_shared<json>(std::move(parsed));
+		bool ok = onMain([st] {
+			S = std::move(*st);
+			saveStateNow();
+			refreshLang();
+			libraryDirty = true;
+			app::toast(tr("Резервная копия восстановлена"));
+		});
+		logLine("state restored from the web page");
+		return respond(c, ok ? 200 : 500, "text/plain; charset=utf-8", ok ? "ok" : "busy");
+	}
 	if (method == "PUT" && path == "/upload") {
 		if (expect) sendAll(c, "HTTP/1.1 100 Continue\r\n\r\n", 25);
 		std::string resp;

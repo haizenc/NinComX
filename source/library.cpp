@@ -486,8 +486,8 @@ static std::string dayKey() {
 	return buf;
 }
 
-void addStats(int pages, double ms) {
-	json& st = S["stats"];
+void addStats(int pages, double ms, const char* key) {
+	json& st = S[key];
 	if (!st.is_object()) st = {{"pages", 0}, {"ms", 0}, {"days", json::object()}};
 	st["pages"] = st.value("pages", 0.0) + pages;
 	st["ms"] = st.value("ms", 0.0) + ms;

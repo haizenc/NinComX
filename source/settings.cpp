@@ -1,5 +1,6 @@
 #include "i18n.h"
 #include "views.h"
+#include "bookfont.h"
 #include <algorithm>
 #include <cmath>
 
@@ -147,9 +148,12 @@ std::vector<Cat>& cats() {
 	     }},
 	    {"Книги",
 	     {
-	         {"Шрифт", "Шрифт текста книги", RowKind::Choice,
-	          [] { return std::string(tr(sget("bk_font", "serif") == "serif" ? "с засечками (PT Serif)" : "без засечек (PT Sans)")); }, nullptr,
-	          [](int) { S["bk_font"] = sget("bk_font", "serif") == "serif" ? "sans" : "serif"; }},
+	         {"Шрифт", "Свои шрифты .ttf/.otf можно положить в /switch/nincomx/fonts", RowKind::Choice,
+	          [] {
+		          const FontFamily& f = BF.families()[BF.familyIndex(sget("bk_font", "ptserif"))];
+		          return f.user ? f.name + " " + tr("(свой)") : f.name;
+	          },
+	          nullptr, [](int d) { nextBookFont(d); }},
 	         {"Размер шрифта", "Кнопки «Меньше» и «Больше» есть и в панели читалки", RowKind::Slider,
 	          [] { return std::to_string(std::clamp(iget("bk_px", 26), 16, 48)); }, [] { return (std::clamp(iget("bk_px", 26), 16, 48) - 16) / 32.0; },
 	          [](int d) { S["bk_px"] = std::clamp(iget("bk_px", 26) + d * 2, 16, 48); },
@@ -186,7 +190,7 @@ SettingsView::Geo SettingsView::geo(float W) {
 void SettingsView::draw(float W, float H) {
 	const Theme& t = T();
 	Geo g = geo(W);
-	header(W, tr("Настройки"), "NinComX 0.9");
+	header(W, tr("Настройки"), std::string("NinComX ") + appVersion());
 	auto& cs = cats();
 	for (size_t i = 0; i < cs.size(); i++) {
 		bool on = (int)i == cat;

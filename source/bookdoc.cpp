@@ -1225,3 +1225,9 @@ bool loadBookMeta(const std::string& path, BookMeta& out, bool wantCover) {
 	if (wantCover && !d.coverRef.empty()) d.image(d.coverRef, out.cover);
 	return true;
 }
+
+std::string blockText(const Block& b) {
+	std::string t;
+	for (auto& r : b.runs) t += r.text;
+	return t;
+}

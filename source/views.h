@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include "app.h"
 #include "image.h"
 #include "library.h"
@@ -245,10 +246,39 @@ private:
 
 class StatsView : public View {
 public:
+	explicit StatsView(int tab = 0) : tab(tab) {}
 	void draw(float W, float H) override;
 	void key(Key k) override;
-	void tap(float, float) override { app::pop(); }
+	void tap(float x, float y) override;
+
+private:
+	int tab; // 0 comics, 1 books
 };
+
+/** In-app update from the GitHub releases. */
+class UpdateView : public View {
+public:
+	UpdateView();
+	~UpdateView() override;
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float x, float y) override;
+	void update() override;
+
+private:
+	enum { Checking, Latest, Available, Downloading, Done, Failed } st = Checking;
+	std::string remote, err;
+	std::shared_ptr<bool> alive;
+	std::shared_ptr<std::atomic<long long>> got, total;
+	std::shared_ptr<std::atomic<bool>> cancel;
+	void check();
+	void start();
+};
+
+/** The running app's version ("0.10.0") and the path of its NRO on the memory card. */
+const char* appVersion();
+extern std::string gNroPath;
+bool newerVersion(const std::string& remote, const std::string& local);
 
 class UploadServer;
 class UploadView : public View {
@@ -326,10 +356,26 @@ public:
 	void dragEnd(float dx, float dy) override;
 	void enter() override;
 	void update() override;
-	/** Jumps to a chapter and block (from the table of contents or a link). */
-	void jump(int chapter, int block);
+	/** Jumps to a chapter and block (from the table of contents, a link, a bookmark or a search hit). */
+	void jump(int chapter, int block, int offset = 0);
 	std::shared_ptr<BookDoc> document() { return doc; }
 	int chapterNow() const { return chapter; }
+	const std::string& bookPath() const { return path; }
+	/** Adds a bookmark on the current page, or removes the one that is there. */
+	void toggleBookmark();
+
+	struct SearchHit {
+		int c, b, o, len;
+		std::string pre, match, post;
+		double pct;
+	};
+	std::string searchQuery;
+	std::vector<SearchHit> hits;
+	bool searching = false, searchCapped = false;
+	int searchSel = 0;
+	void startSearch(const std::string& q);
+	/** Marks a search hit on the page until the page is turned. */
+	void highlight(int c, int b, int o, int len) { hl = {c, b, o, len}; }
 
 private:
 	struct PageTex {
@@ -362,6 +408,13 @@ private:
 	} anim{};
 	int focus = -1;
 	std::string settingsKey;
+	struct {
+		int c = -1, b = 0, o = 0, len = 0;
+	} hl;
+	int bookmarkHere();
+	std::string pageSnippet();
+	void drawMarks(float x, float W, float H);
+	std::string timeLeft();
 
 	void startPagination(int c);
 	std::vector<Page>* pagesOf(int c);
@@ -382,7 +435,7 @@ private:
 
 class TocView : public View {
 public:
-	explicit TocView(BookReaderView* reader);
+	explicit TocView(BookReaderView* reader, int tab = 0);
 	void draw(float W, float H) override;
 	void key(Key k) override;
 	void tap(float x, float y) override;
@@ -390,9 +443,15 @@ public:
 
 private:
 	BookReaderView* reader;
-	int sel = 0;
+	int tab = 0; // 0 contents, 1 bookmarks, 2 search
+	int sel = 0, tocSel = 0, bmSel = 0;
 	float scroll = 0;
 	void ensureVisible(float H);
+	int count();
+	float rowH() const;
+	void setTab(int t);
+	void activate();
+	void askSearch();
 };
 
 class NoteView : public View {
@@ -408,3 +467,6 @@ private:
 	std::string text;
 	float scroll = 0, maxScroll = 0;
 };
+
+/** Switches the book font to the next (d=1) or previous (d=-1) family. */
+void nextBookFont(int d);

@@ -8,10 +8,11 @@ struct TypeSettings {
 	float line = 1.45f;    // line height, in text sizes
 	int W = 720, H = 1200; // page size
 	int mx = 40, my = 50;  // margins (top and bottom include room for the header and footer)
-	bool serif = true, justify = true, hyphen = true, indent = true;
+	int family = 0; // index in BF.families()
+	bool justify = true, hyphen = true, indent = true;
 	float paraGap = 0; // space between paragraphs, in lines
 	bool operator==(const TypeSettings& o) const {
-		return px == o.px && line == o.line && W == o.W && H == o.H && mx == o.mx && my == o.my && serif == o.serif && justify == o.justify &&
+		return px == o.px && line == o.line && W == o.W && H == o.H && mx == o.mx && my == o.my && family == o.family && justify == o.justify &&
 		       hyphen == o.hyphen && indent == o.indent && paraGap == o.paraGap;
 	}
 	bool operator!=(const TypeSettings& o) const { return !(*this == o); }
@@ -26,6 +27,7 @@ struct Frag {
 	uint8_t face = 0, px = 0;
 	bool dim = false; // footnote marks and links are drawn in the accent colour
 	int link = -1, block = -1;
+	int off = -1; // byte offset of the text in its block (text only)
 };
 
 struct Page {

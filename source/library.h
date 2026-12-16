@@ -116,4 +116,4 @@ Probe probeSeries(const std::string& path, bool single);
 /** Stores the counts of a probe in the state. */
 void applyProbe(Series& s, const Probe& p);
 /** Reading statistics: pages read and time spent. */
-void addStats(int pages, double ms);
+void addStats(int pages, double ms, const char* key = "stats");
