@@ -359,6 +359,9 @@ static const std::unordered_map<std::string, const char*>& table() {
 	    {"совпадений: %d", "%d matches"},
 	    {"файл слишком большой или пустой", "the file is too large or empty"},
 	    {"это не резервная копия NinComX", "this is not a NinComX backup"},
+	    {"Оформление книги", "Book layout"},
+	    {"X — все настройки", "X — all settings"},
+	    {"↑↓ выбор · ←→ изменить · B закрыть", "↑↓ choose · ←→ change · B close"},
 	};
 	return t;
 }

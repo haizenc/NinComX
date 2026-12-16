@@ -178,6 +178,7 @@ std::vector<Cat>& cats() {
 }
 
 constexpr float THEME_ROW_H = 208, ROW_H = 68;
+constexpr int CAT_IMAGE_IDX = 2, CAT_BOOKS_IDX = 3;
 float rowH(const Row& r) { return r.kind == RowKind::Theme ? THEME_ROW_H : ROW_H; }
 } // namespace
 
@@ -319,4 +320,152 @@ void SettingsView::tap(float x, float y) {
 		}
 		ry += h;
 	}
+}
+
+// ---------- settings over the page ----------
+
+QuickSettingsView::QuickSettingsView(View* b, int k) : below(b), kind(k) {
+	// rows of the full settings, so both screens always agree
+	if (kind == BOOKS)
+		for (int i = 0; i < (int)cats()[CAT_BOOKS_IDX].rows.size(); i++) rows.push_back({CAT_BOOKS_IDX, i});
+	else
+		for (int i = 0; i < (int)cats()[CAT_IMAGE_IDX].rows.size(); i++) rows.push_back({CAT_IMAGE_IDX, i});
+	rows.push_back({1, 2}); // night mode
+	rows.push_back({1, 3}); // warm tint
+}
+
+QuickSettingsView::Geo QuickSettingsView::geo(float W, float H) {
+	Geo g;
+	g.cols = W >= 1000 ? 2 : 1;
+	g.perCol = ((int)rows.size() + g.cols - 1) / g.cols;
+	g.rowH = 52;
+	g.colW = (W - 32 - 16 * (g.cols - 1)) / g.cols;
+	g.y0 = H - (52 + g.perCol * g.rowH + 40);
+	return g;
+}
+
+void QuickSettingsView::rowRect(const Geo& g, int i, float& x, float& y) {
+	int c = i / g.perCol, r = i % g.perCol;
+	x = 16 + c * (g.colW + 16);
+	y = g.y0 + 52 + r * g.rowH;
+}
+
+void QuickSettingsView::applied() {
+	saveState();
+	below->enter(); // the reader picks up the new settings: new layout, colours or picture
+	app::invalidate();
+}
+
+void QuickSettingsView::change(int i, int dir) {
+	Row& r = cats()[rows[i].first].rows[rows[i].second];
+	if (r.kind == RowKind::Action && dir < 0) return;
+	r.step(r.kind == RowKind::Toggle || r.kind == RowKind::Action ? 1 : dir);
+	applied();
+}
+
+void QuickSettingsView::draw(float W, float H) {
+	below->draw(W, H);
+	const Theme& t = RT();
+	Geo g = geo(W, H);
+	G.fillRR(0, g.y0, W, H - g.y0 + 24, 18, t.bar);
+	G.fillRR(W / 2 - 24, g.y0 + 8, 48, 4, 2, t.track);
+	G.text(tr(kind == BOOKS ? "Оформление книги" : "Изображение"), 24, g.y0 + 32, 18, t.text);
+	G.text(tr("X — все настройки"), W - 24, g.y0 + 32, 14, t.muted, Align::Right);
+	for (int i = 0; i < (int)rows.size(); i++) {
+		const Row& r = cats()[rows[i].first].rows[rows[i].second];
+		float x, y;
+		rowRect(g, i, x, y);
+		bool on = i == sel;
+		float h = g.rowH - 6, cy = y + h / 2, rx = x + g.colW - 16;
+		if (on) {
+			G.fillRR(x, y, g.colW, h, 10, t.raised);
+			G.strokeRR(x, y, g.colW, h, 10, t.accent, 2);
+		}
+		float valW = g.colW * 0.5f;
+		G.text(G.fit(tr(r.title), 16, g.colW - valW - 24), x + 16, cy, 16, t.text);
+		if (r.kind == RowKind::Toggle) {
+			bool v = r.value() > 0.5;
+			G.fillRR(rx - 48, cy - 13, 48, 26, 13, v ? t.accent : t.track);
+			G.fillRR(v ? rx - 24 : rx - 45, cy - 10, 20, 20, 10, v ? t.on : t.muted);
+		} else if (r.kind == RowKind::Slider) {
+			float f = (float)r.value(), tw = valW - 70;
+			G.text(r.text(), rx, cy, 15, t.text, Align::Right);
+			G.fillRR(rx - 56 - tw, cy - 3, tw, 6, 3, t.track);
+			if (f > 0) G.fillRR(rx - 56 - tw, cy - 3, tw * f, 6, 3, t.accent);
+			G.circle(rx - 56 - tw + tw * f, cy, 8, on ? t.accent : t.text);
+		} else if (r.kind == RowKind::Action) {
+			std::string b = r.text();
+			float bw = G.textW(b, 15) + 32;
+			G.fillRR(rx - bw, cy - 15, bw, 30, 15, on ? t.accent : t.track);
+			G.text(b, rx - bw / 2, cy, 15, on ? t.on : t.text, Align::Center);
+		} else {
+			// ‹ value ›: the arrows are also buttons for the finger
+			G.text("‹", rx - valW + 18, cy - 1, 22, on ? t.accent : t.muted, Align::Center);
+			G.text("›", rx - 2, cy - 1, 22, on ? t.accent : t.muted, Align::Center);
+			G.text(G.fit(r.text(), 15, valW - 50), rx - valW / 2 + 8, cy, 15, t.text, Align::Center);
+		}
+	}
+	G.text(tr("↑↓ выбор · ←→ изменить · B закрыть"), W / 2, H - 20, 14, t.muted, Align::Center);
+}
+
+void QuickSettingsView::key(Key k) {
+	Geo g = geo(app::width(), app::height());
+	int n = (int)rows.size();
+	if (k == Key::B || k == Key::Minus || k == Key::Plus) {
+		saveStateNow();
+		return app::pop();
+	}
+	if (k == Key::X) {
+		saveStateNow();
+		return app::replaceTop(new SettingsView(kind == BOOKS ? SettingsView::CAT_BOOKS : SettingsView::CAT_IMAGE));
+	}
+	if (k == Key::Up) sel = std::max(0, sel - 1);
+	else if (k == Key::Down) sel = std::min(n - 1, sel + 1);
+	else if (k == Key::L) sel = std::max(0, sel - g.perCol);
+	else if (k == Key::R) sel = std::min(n - 1, sel + g.perCol);
+	else if (k == Key::Left) change(sel, -1);
+	else if (k == Key::Right || k == Key::A) change(sel, 1);
+	app::invalidate();
+}
+
+void QuickSettingsView::tap(float x, float y) {
+	float W = app::width(), H = app::height();
+	Geo g = geo(W, H);
+	if (y < g.y0) {
+		saveStateNow();
+		return app::pop(); // a tap on the page closes the sheet
+	}
+	for (int i = 0; i < (int)rows.size(); i++) {
+		float rx0, ry0;
+		rowRect(g, i, rx0, ry0);
+		if (x < rx0 || x > rx0 + g.colW || y < ry0 || y > ry0 + g.rowH) continue;
+		sel = i;
+		Row& r = cats()[rows[i].first].rows[rows[i].second];
+		float valW = g.colW * 0.5f, rx = rx0 + g.colW - 16;
+		if (r.kind == RowKind::Slider) {
+			float tw = valW - 70, sx = rx - 56 - tw;
+			if (x >= sx - 16 && x <= sx + tw + 16 && r.set) {
+				r.set(std::clamp((x - sx) / tw, 0.f, 1.f));
+				applied();
+			}
+		} else if (r.kind == RowKind::Toggle || r.kind == RowKind::Action) change(i, 1);
+		else if (x > rx - valW) change(i, x < rx - valW / 2 ? -1 : 1);
+		else change(i, 1);
+		return app::invalidate();
+	}
+}
+
+void QuickSettingsView::drag(float, float, float x, float y) {
+	// dragging along a slider moves it
+	float W = app::width(), H = app::height();
+	Geo g = geo(W, H);
+	if (sel < 0 || sel >= (int)rows.size()) return;
+	Row& r = cats()[rows[sel].first].rows[rows[sel].second];
+	if (r.kind != RowKind::Slider || !r.set) return;
+	float rx0, ry0;
+	rowRect(g, sel, rx0, ry0);
+	if (y < ry0 - 30 || y > ry0 + g.rowH + 30) return;
+	float valW = g.colW * 0.5f, rx = rx0 + g.colW - 16, tw = valW - 70, sx = rx - 56 - tw;
+	r.set(std::clamp((x - sx) / tw, 0.f, 1.f));
+	applied();
 }

@@ -244,6 +244,31 @@ private:
 	void change(int dir);
 };
 
+/** Settings in a sheet over the page: every change shows on the page at once. */
+class QuickSettingsView : public View {
+public:
+	static constexpr int COMICS = 0, BOOKS = 1;
+	QuickSettingsView(View* below, int kind);
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float x, float y) override;
+	void drag(float dx, float dy, float x, float y) override;
+	void update() override { below->update(); }
+
+private:
+	View* below;
+	int kind, sel = 0;
+	std::vector<std::pair<int, int>> rows; // (category, row) in the settings
+	struct Geo {
+		float y0, rowH, colW;
+		int cols, perCol;
+	};
+	Geo geo(float W, float H);
+	void rowRect(const Geo& g, int i, float& x, float& y);
+	void change(int i, int dir);
+	void applied();
+};
+
 class StatsView : public View {
 public:
 	explicit StatsView(int tab = 0) : tab(tab) {}
@@ -395,6 +420,7 @@ private:
 	std::set<int> paginating;
 	unsigned texGen = 1;
 	std::map<long long, PageTex> texCache; // chapter * 100000 + page
+	SDL_Texture* staleTex = nullptr;       // the old page, shown while the new layout is computed
 	std::map<std::string, SDL_Texture*> imageTex;
 	std::set<std::string> imageLoading;
 	bool hud = false, scrubbing = false, dragging = false;

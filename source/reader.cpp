@@ -579,7 +579,10 @@ void ReaderView::key(Key k) {
 		} else if (k == Key::R) go(index + 10);
 		else if (k == Key::L) go(index - 10);
 		else if (k == Key::X) cycleFit();
-		else if (k == Key::Minus) app::push(new SettingsView(SettingsView::CAT_IMAGE));
+		else if (k == Key::Minus) {
+			closeHud();
+			app::push(new QuickSettingsView(this, QuickSettingsView::COMICS));
+		}
 		return;
 	}
 	if (k == Key::B) {
@@ -854,7 +857,10 @@ void ReaderView::tap(float x, float y) {
 			if (x < 76) {
 				dispose();
 				app::pop();
-			} else if (x > W - 290 && x < W - 110) app::push(new SettingsView(SettingsView::CAT_IMAGE));
+			} else if (x > W - 290 && x < W - 110) {
+				closeHud();
+				app::push(new QuickSettingsView(this, QuickSettingsView::COMICS));
+			}
 			return;
 		}
 		if (y < h.y) return closeHud();

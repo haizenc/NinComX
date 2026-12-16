@@ -41,7 +41,8 @@ pick one in Settings → Display & theme → Language.
 - Portrait mode (Y button) and one-handed controls
 - Double-page spreads in portrait: rotate the screen or show them half by half
 - Automatic margin trimming, background matched to the page edges
-- Brightness, contrast and sharpness; night mode with a warm tint
+- Brightness, contrast and sharpness; night mode with a warm tint — adjusted over the page,
+  so you see the result at once
 - Clean downscaling without moiré on screentones
 - Reader panel: page thumbnails, slider, bookmarks, time left in the chapter, clock and battery
 - Remembers the page, zoom and position on it; continues with the next chapter
@@ -58,6 +59,8 @@ pick one in Settings → Display & theme → Language.
 - Bookmarks with a ribbon on the page, and full-text search through the whole book
   (case and ё/е insensitive) with the hit marked on the page
 - Time left to the end of the chapter and of the book, from your own reading speed
+- Settings right over the page: font, size, spacing, margins, page colour and night mode change
+  while you watch the text reflow — no need to leave the book
 - Remembers the exact paragraph, even after changing the font or rotating the screen
 
 **Library**
@@ -87,6 +90,9 @@ the NRO in place; restart the app to open the new version.
 <p align="center">
   <img src="docs/screenshots/12-book-spectral.jpg" width="49%">
   <img src="docs/screenshots/13-book-search.jpg" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/14-book-quick-settings.jpg" width="49%">
 </p>
 <p align="center">
   <img src="docs/screenshots/02-reader.jpg" width="32%">
@@ -149,12 +155,12 @@ Static fonts work best; for a variable font only its default style is used.
 | | − | reading direction |
 | | right stick | zoom, press to reset |
 | Panel | ↓, then ← → and A | quick buttons |
-| | − | image settings |
+| | − | image settings over the page |
 | Book | ← → / L R / swipe / tap the edges | turn pages |
 | | A or tap in the middle | panel: contents, bookmark, font size, typeface, page colour |
 | | X | contents, bookmarks and search (L / R switch tabs) |
 | | press the right stick | add or remove a bookmark |
-| | − | book settings |
+| | − | book settings over the page (X inside: all settings) |
 | | tap a footnote mark | show the note |
 
 ## Building

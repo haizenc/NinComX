@@ -635,6 +635,7 @@ BookReaderView::~BookReaderView() {
 	*alive = false;
 	addStats(0, std::min(nowMs() - lastTurn, 120000.0), "bstats");
 	clearTextures();
+	if (staleTex) SDL_DestroyTexture(staleTex);
 	for (auto& [k, t] : imageTex)
 		if (t) SDL_DestroyTexture(t);
 }
@@ -662,9 +663,19 @@ void BookReaderView::startPagination(int c) {
 				wantBlock = (*pg)[page].block;
 				wantOffset = (*pg)[page].offset;
 			}
+		auto kt = texCache.find((long long)chapter * 100000 + page);
+		SDL_Texture* keep = nullptr;
+		if (kt != texCache.end() && kt->second.tex) {
+			keep = kt->second.tex;
+			kt->second.tex = nullptr;
+		}
 		chapters.clear();
 		paginating.clear();
 		clearTextures();
+		if (keep) {
+			if (staleTex) SDL_DestroyTexture(staleTex);
+			staleTex = keep;
+		}
 		settingsKey = key;
 	}
 	if (chapters.count(c) || paginating.count(c)) return;
@@ -680,6 +691,10 @@ void BookReaderView::startPagination(int c) {
 			    paginating.erase(c);
 			    if (key != settingsKey) return;
 			    chapters[c] = pages;
+			    if (c == chapter && staleTex) {
+				    SDL_DestroyTexture(staleTex);
+				    staleTex = nullptr;
+			    }
 			    if (c == chapter) {
 				    applyWanted();
 				    // prepare the neighbours for smooth turning
@@ -938,6 +953,11 @@ void BookReaderView::draw(float W, float H) {
 		G.text(tr("B — назад"), W / 2, H / 2 + 56, 16, th.muted, Align::Center);
 		return;
 	}
+	if (ready && !pagesOf(chapter) && staleTex) {
+		G.image(staleTex, 0, 0, W, H);
+		if (currentKey() != settingsKey) startPagination(chapter);
+		return;
+	}
 	if (!ready || !pagesOf(chapter)) {
 		G.text(tr("Загрузка…"), W / 2, H / 2, 24, th.muted, Align::Center);
 		if (ready && currentKey() != settingsKey) startPagination(chapter);
@@ -1091,7 +1111,10 @@ void BookReaderView::key(Key k) {
 				clearTextures();
 				break;
 			}
-			default: app::push(new SettingsView(SettingsView::CAT_BOOKS)); break;
+			default:
+				hud = false, focus = -1;
+				app::push(new QuickSettingsView(this, QuickSettingsView::BOOKS));
+				break;
 			}
 		};
 		if (k == Key::B) hud = false, focus = -1;
@@ -1107,7 +1130,10 @@ void BookReaderView::key(Key k) {
 		else if (k == Key::L) goPct(bookPct(chapter, page) - 0.05);
 		else if (k == Key::X) app::push(new TocView(this));
 		else if (k == Key::StickR) toggleBookmark();
-		else if (k == Key::Minus) app::push(new SettingsView(SettingsView::CAT_BOOKS));
+		else if (k == Key::Minus) {
+			hud = false, focus = -1;
+			app::push(new QuickSettingsView(this, QuickSettingsView::BOOKS));
+		}
 		app::invalidate();
 		return;
 	}
@@ -1118,7 +1144,7 @@ void BookReaderView::key(Key k) {
 	else if (k == Key::Left || k == Key::L || k == Key::Up) turn(-1);
 	else if (k == Key::X) app::push(new TocView(this));
 	else if (k == Key::StickR) toggleBookmark();
-	else if (k == Key::Minus) app::push(new SettingsView(SettingsView::CAT_BOOKS));
+	else if (k == Key::Minus) app::push(new QuickSettingsView(this, QuickSettingsView::BOOKS));
 	app::invalidate();
 }
 
