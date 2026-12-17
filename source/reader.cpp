@@ -46,6 +46,8 @@ static void texSize(const IRect& src, float w, float h, int& tw, int& th) {
 
 ReaderView::ReaderView(SeriesPtr sp, Loc l) : s(std::move(sp)), loc(l) {
 	alive = std::make_shared<bool>(true);
+	panelMode = bget("panelView", false);
+	if (panelMode) wantPanel = 0;
 	if (const Book* b = bookAt(*s, loc)) book = *b;
 	ob = std::make_shared<OpenBook>();
 	ob->book = book;
@@ -229,6 +231,7 @@ void ReaderView::load(int i, bool high) {
 			    sl.texSrc = src;
 			    sl.fxv = fk;
 			    sl.bg = bg;
+			    if (panelMode) ensurePanels(i);
 			    if (i == index) {
 				    double ms = app::now() - t0;
 				    if (ms > 1200) logLine("slow page " + std::to_string((int)ms) + "ms: " + book.path + " #" + std::to_string(i) + " " + std::to_string(full->w) + "x" + std::to_string(full->h));
@@ -247,7 +250,8 @@ void ReaderView::preload() {
 	load(index + 1, false);
 	load(index - 1, false);
 	load(index + 2, false);
-	if (strip()) load(index + 3, false);
+	if (strip() || dualOn()) load(index + 3, false);
+	if (dualOn()) load(index - 2, false);
 }
 
 void ReaderView::show(int i, bool bottom) {
@@ -260,6 +264,7 @@ void ReaderView::show(int i, bool bottom) {
 	sy = 0;
 	swipeX = 0;
 	animOn = false;
+	pan.on = false;
 	if (strip() && bottom) sy = std::max(0.f, pageH(i) - app::height());
 	note();
 	applySpread();
@@ -268,7 +273,7 @@ void ReaderView::show(int i, bool bottom) {
 
 /** Bookkeeping after the current page changed: cache window, progress, statistics. */
 void ReaderView::note() {
-	int keep = strip() ? 3 : 2;
+	int keep = strip() || dualOn() ? 3 : 2;
 	for (auto it = slots.begin(); it != slots.end();) {
 		if (std::abs(it->first - index) > keep && !it->second.loading) {
 			if (it->second.tex) SDL_DestroyTexture(it->second.tex);
@@ -308,11 +313,95 @@ void ReaderView::applySpread() {
 	}
 }
 
+bool ReaderView::dualOn() const {
+	return bget("dual", false) && !panelMode && opt().fit == "page" && app::width() > app::height() && zoom == 1;
+}
+
+// ---------- panel by panel ----------
+
+const std::vector<IRect>* ReaderView::panelsNow() const {
+	auto it = slots.find(index);
+	if (it == slots.end() || !it->second.panelsDone || it->second.panels.empty()) return nullptr;
+	return &it->second.panels;
+}
+
+void ReaderView::ensurePanels(int i) {
+	auto it = slots.find(i);
+	if (!panelMode || strip() || it == slots.end() || !it->second.full || it->second.panelsDone || it->second.panelsBusy) return;
+	it->second.panelsBusy = true;
+	auto full = it->second.full;
+	auto al = alive;
+	bool rtl = opt().rtl;
+	W.post([this, al, i, full, rtl] {
+		auto pr = std::make_shared<std::vector<IRect>>(findPanels(*full, rtl));
+		W.toMain([this, al, i, pr] {
+			if (!*al) return;
+			auto it = slots.find(i);
+			if (it == slots.end()) return;
+			it->second.panels = *pr;
+			it->second.panelsDone = true;
+			it->second.panelsBusy = false;
+			if (i == index && wantPanel != -1) {
+				int n = (int)pr->size();
+				int k = wantPanel == -2 ? n - 1 : wantPanel;
+				wantPanel = -1;
+				if (n) goPanel(k);
+			}
+			app::invalidate();
+		});
+	});
+}
+
+/** Zooms onto panel k of the current page (smoothly). */
+bool ReaderView::goPanel(int k) {
+	const std::vector<IRect>* ps = panelsNow();
+	if (!ps || k < 0 || k >= (int)ps->size()) return false;
+	auto it = slots.find(index);
+	IRect src = srcOf(it->second, index);
+	float W = app::width(), H = app::height();
+	float base = opt().fit == "page" ? std::min(W / src.w, H / src.h) : W / src.w;
+	IRect p = (*ps)[k];
+	// a little room around the panel
+	float m = std::max(p.w, p.h) * 0.03f;
+	float lx = p.x - src.x - m, ly = p.y - src.y - m, pw = p.w + 2 * m, ph = p.h + 2 * m;
+	float z = std::clamp(std::min(W / (pw * base), H / (ph * base)), 1.f, 5.f);
+	float z0 = zoom, x0 = px, y0 = py;
+	zoom = z;
+	px = W / 2 - (lx + pw / 2) * base * z;
+	py = H / 2 - (ly + ph / 2) * base * z;
+	clampPan();
+	pan = {true, z0, x0, y0, zoom, px, py, app::now()};
+	zoom = z0, px = x0, py = y0;
+	panel = k;
+	moving = app::now() + 400;
+	labelUntil = app::now() + 1200;
+	app::animate(400);
+	app::invalidate();
+	return true;
+}
+
+bool ReaderView::pairAt(int k) const {
+	if (!dualOn() || k < 0 || k + 1 >= pages()) return false;
+	if (k == 0 && bget("dualCover", true)) return false; // the cover on its own
+	auto a = slots.find(k), b = slots.find(k + 1);
+	if (a == slots.end() || b == slots.end() || !a->second.full || !b->second.full) return false;
+	return !isWide(*a->second.full) && !isWide(*b->second.full);
+}
+
+int ReaderView::stepFrom(int dir) const {
+	if (dir > 0) return index + (pairAt(index) ? 2 : 1);
+	// back: the pair before, if those two pages go together
+	if (index - 2 >= 0 && pairAt(index - 2)) return index - 2;
+	return index - 1;
+}
+
 bool ReaderView::geom(int i, float& w, float& h, IRect& src) {
 	auto it = slots.find(i);
 	if (it == slots.end() || !it->second.full) return false;
 	float W = app::width(), H = app::height();
 	src = srcOf(it->second, i);
+	// half the screen for each page of a pair
+	if ((i == index || i == index + 1) && pairAt(index)) W /= 2;
 	float base = opt().fit == "page" ? std::min(W / src.w, H / src.h) : W / src.w;
 	float z = i == index ? zoom : 1;
 	w = src.w * base * z;
@@ -358,6 +447,30 @@ void ReaderView::go(int i) {
 
 void ReaderView::turn(int dir) {
 	if (!ready) return;
+	if (panelMode && !strip()) {
+		if (pan.on) {
+			pan.on = false;
+			zoom = pan.z1, px = pan.x1, py = pan.y1;
+		}
+		const std::vector<IRect>* ps = panelsNow();
+		if (ps && goPanel(panel + dir)) return;
+		// past the last panel: the next page, starting at its first (or, going back, its last) panel
+		int i = stepFrom(dir);
+		if (i >= 0 && i < pages()) {
+			show(i, false);
+			wantPanel = dir > 0 ? 0 : -2;
+			panel = -1;
+			ensurePanels(i);
+			auto it = slots.find(i);
+			if (it != slots.end() && it->second.panelsDone) {
+				int n = (int)it->second.panels.size();
+				if (n) goPanel(dir > 0 ? 0 : n - 1);
+				wantPanel = -1;
+			}
+			return;
+		}
+		return changeChapter(dir);
+	}
 	float W = app::width(), H = app::height();
 	(void)W;
 	if (strip()) {
@@ -387,7 +500,7 @@ void ReaderView::turn(int dir) {
 		app::invalidate();
 		return;
 	}
-	int i = index + dir;
+	int i = stepFrom(dir);
 	if (i >= 0 && i < pages()) return show(i, dir < 0);
 	changeChapter(dir);
 }
@@ -430,7 +543,7 @@ void ReaderView::finishAnim() {
 	animOn = false;
 	swipeX = 0;
 	if (anim.commit) {
-		int i = index + anim.commit;
+		int i = stepFrom(anim.commit);
 		if (i >= 0 && i < pages()) show(i, anim.commit < 0);
 		else changeChapter(anim.commit);
 	}
@@ -530,7 +643,36 @@ void ReaderView::wantTexture(int i, int tw, int th, const IRect& src) {
 	    i == index);
 }
 
+void ReaderView::autoStep() {
+	double now = app::now();
+	double dt = autoLast > 0 ? std::min(100.0, now - autoLast) : 0;
+	autoLast = now;
+	if (!gAutoTurn || !ready || hud || app::top() != this || animOn) return;
+	double every = std::clamp(iget("auto_s", 20), 3, 600) * 1000.0;
+	if (autoT0 <= 0) autoT0 = now;
+	if (strip()) {
+		// a steady scroll: one screen per interval
+		if (now - autoT0 < 600) return; // a short pause after a touch or a key
+		float H = app::height();
+		if (!scrollStrip((float)(H * dt / every))) {
+			autoT0 = now;
+			turn(1);
+		}
+		app::invalidate();
+		return;
+	}
+	if (now - autoT0 >= every) {
+		autoT0 = now;
+		turn(1);
+	}
+	if (now - autoDrawn > 250) {
+		autoDrawn = now;
+		app::invalidate();
+	}
+}
+
 void ReaderView::update() {
+	autoStep();
 	if (!ready || app::now() < moving + 120 || animOn) return;
 	for (auto& [i, sl] : slots) {
 		if (!sl.full || sl.scaling) continue;
@@ -550,6 +692,7 @@ void ReaderView::update() {
 // ---------- input ----------
 
 void ReaderView::key(Key k) {
+	autoT0 = app::now();
 	bool rtl = opt().rtl;
 	if (bget("oneHand", false) && app::rot() != 0 && !hud) {
 		if (k == Key::Down) return turn(1);
@@ -586,6 +729,7 @@ void ReaderView::key(Key k) {
 		return;
 	}
 	if (k == Key::B) {
+		gAutoTurn = false;
 		dispose();
 		return app::pop();
 	}
@@ -664,7 +808,7 @@ ReaderView::Hud ReaderView::hudGeo(float W, float H) {
 	h.thumbX0 = (W - (h.thumbN * h.thumbStep - 12)) / 2;
 	h.sliderX = 62;
 	h.sliderW = W - 124;
-	h.quickW = (W - 40 - 5 * 8) / 6;
+	h.quickW = (W - 40 - 6 * 8) / 7;
 	return h;
 }
 
@@ -695,7 +839,7 @@ int ReaderView::minutesLeft() {
 	return left > 0 ? std::max(1, (int)std::lround(left * per / 60000)) : 0;
 }
 
-enum { IC_CROP, IC_MOON, IC_LEFT, IC_RIGHT, IC_PAGE, IC_WIDTH, IC_STRIP, IC_MARK, IC_ROTATE };
+enum { IC_CROP, IC_MOON, IC_LEFT, IC_RIGHT, IC_PAGE, IC_WIDTH, IC_STRIP, IC_MARK, IC_ROTATE, IC_PANELS };
 
 static std::vector<int> marksOf(const std::string& path) {
 	std::vector<int> out;
@@ -736,6 +880,27 @@ std::vector<ReaderView::Quick> ReaderView::quick() {
 		             else S["marks"][book.path] = next;
 		             saveState();
 		             app::toast(marked ? std::string(tr("Закладка убрана")) : trf("Закладка на странице %d", index + 1));
+	             }});
+	q.push_back({IC_PANELS, tr("Кадры"), panelMode, [this] {
+		             panelMode = !panelMode;
+		             S["panelView"] = panelMode;
+		             saveState();
+		             if (panelMode) {
+			             if (strip()) return app::toast(tr("По кадрам — только в режиме страниц"));
+			             closeHud();
+			             wantPanel = 0;
+			             ensurePanels(index);
+			             if (panelsNow()) {
+				             wantPanel = -1;
+				             goPanel(0);
+			             }
+			             app::toast(tr("По кадрам: листайте как обычно"));
+		             } else {
+			             panel = -1;
+			             zoom = 1;
+			             resetPan();
+			             app::toast(tr("Страница целиком"));
+		             }
 	             }});
 	q.push_back({IC_ROTATE, tr("Поворот"), false, [this] {
 		             app::cycleRotation();
@@ -794,6 +959,12 @@ static void drawIcon(int ic, float cx, float cy, Color c) {
 		poly({-6, 2, 6, 2, 6, 11, -6, 11}, cx, cy, c, true);
 		break;
 	case IC_MARK: poly({-6, -10, 6, -10, 6, 10, 0, 5, -6, 10}, cx, cy, c, true); break;
+	case IC_PANELS:
+		poly({-10, -9, 10, -9, 10, 9, -10, 9}, cx, cy, c, true);
+		G.line(cx - 10, cy - 1, cx + 10, cy - 1, 2, c);
+		G.line(cx + 1, cy - 9, cx + 1, cy - 1, 2, c);
+		G.line(cx - 3, cy - 1, cx - 3, cy + 9, 2, c);
+		break;
 	default:
 		arc(cx, cy, 9, -PI * 0.25f, -PI * 0.25f - PI * 1.6f, c);
 		poly({9, -11, 7, -5, 1, -6}, cx, cy, c);
@@ -848,6 +1019,7 @@ void ReaderView::pumpThumbs() {
 }
 
 void ReaderView::tap(float x, float y) {
+	autoT0 = app::now();
 	float W = app::width(), H = app::height();
 	double now = app::now();
 	bool rtl = opt().rtl;
@@ -855,6 +1027,7 @@ void ReaderView::tap(float x, float y) {
 		Hud h = hudGeo(W, H);
 		if (y < h.topH) {
 			if (x < 76) {
+				gAutoTurn = false;
 				dispose();
 				app::pop();
 			} else if (x > W - 290 && x < W - 110) {
@@ -972,6 +1145,7 @@ void ReaderView::dragEnd(float, float) {
 }
 
 void ReaderView::enter() {
+	autoT0 = app::now();
 	applySpread();
 	// back from the settings: keep the place; after the screen was turned: start from the corner
 	if (app::width() != lastW) resetPan();
@@ -1016,6 +1190,15 @@ void ReaderView::drawStrip(float W, float H) {
 
 void ReaderView::draw(float W, float H) {
 	const Theme& t = RT();
+	if (pan.on) {
+		double tt = std::clamp((app::now() - pan.t0) / 260.0, 0.0, 1.0);
+		float e = (float)(1 - (1 - tt) * (1 - tt) * (1 - tt));
+		zoom = pan.z0 + (pan.z1 - pan.z0) * e;
+		px = pan.x0 + (pan.x1 - pan.x0) * e;
+		py = pan.y0 + (pan.y1 - pan.y0) * e;
+		if (tt >= 1) pan.on = false;
+		else app::animate(60);
+	}
 	Color back = rgba(0, 0, 0);
 	if (bget("smartBg", true)) {
 		auto cur = slots.find(index);
@@ -1047,15 +1230,37 @@ void ReaderView::draw(float W, float H) {
 			moving = app::now() + 100;
 			app::animate(60);
 		}
-		clampPan();
+		if (!pan.on) clampPan();
 		if (swipeX && !splitStep(swipeDir(swipeX))) {
-			int ni = index + swipeDir(swipeX);
+			int ni = stepFrom(swipeDir(swipeX));
 			Rest nb = restRect(ni);
 			float D = slideDist();
 			float off = swipeX > 0 ? swipeX - D : swipeX + D;
 			if (nb.w) drawSlot(ni, nb.x + off, nb.y, nb.w, nb.h);
 		}
-		drawSlot(index, px + swipeX, py, w, h);
+		if (pairAt(index)) {
+			// two pages meeting in the middle; in manga the first one is on the right
+			float w2, h2;
+			IRect src2;
+			geom(index + 1, w2, h2, src2);
+			bool rtl = opt().rtl;
+			float x1 = rtl ? W / 2 : W / 2 - w, x2 = rtl ? W / 2 - w2 : W / 2;
+			drawSlot(index, x1 + swipeX, (H - h) / 2, w, h);
+			drawSlot(index + 1, x2 + swipeX, (H - h2) / 2, w2, h2);
+		} else
+			drawSlot(index, px + swipeX, py, w, h);
+		// panel by panel: everything around the current panel is dimmed
+		const std::vector<IRect>* ps = panelMode ? panelsNow() : nullptr;
+		if (ps && panel >= 0 && panel < (int)ps->size() && swipeX == 0) {
+			IRect p = (*ps)[panel];
+			float k = w / src.w;
+			float x0 = px + (p.x - src.x) * k, y0 = py + (p.y - src.y) * k, x1 = x0 + p.w * k, y1 = y0 + p.h * k;
+			Color dim = rgba(0, 0, 0, 205);
+			G.fillRect(0, 0, W, std::max(0.f, y0), dim);
+			G.fillRect(0, y1, W, std::max(0.f, H - y1), dim);
+			G.fillRect(0, y0, std::max(0.f, x0), y1 - y0, dim);
+			G.fillRect(x1, y0, std::max(0.f, W - x1), y1 - y0, dim);
+		}
 		nightOverlay(W, H);
 	} else if (it != slots.end() && !it->second.error.empty()) {
 		G.text(tr("Не удалось открыть страницу"), W / 2, H / 2 - 20, 24, hex("#ff8a80"), Align::Center);
@@ -1064,9 +1269,14 @@ void ReaderView::draw(float W, float H) {
 		G.text(tr("Загрузка…"), W / 2, H / 2, 24, t.muted, Align::Center);
 	}
 	int n = pages();
+	if (gAutoTurn && !hud && !strip()) {
+		float f = (float)std::clamp((app::now() - autoT0) / (std::clamp(iget("auto_s", 20), 3, 600) * 1000.0), 0.0, 1.0);
+		G.fillRect(0, H - 3, W * f, 3, rgba(t.accent.r, t.accent.g, t.accent.b, 170));
+	}
 	if (hud && n) drawHud(W, H);
 	else if (app::now() < labelUntil && n) {
-		std::string sl = std::to_string(index + 1) + " / " + std::to_string(n);
+		std::string sl = (pairAt(index) ? std::to_string(index + 1) + "–" + std::to_string(index + 2) : std::to_string(index + 1)) + " / " + std::to_string(n);
+		if (panelMode && panelsNow() && panel >= 0) sl += " · " + trf("кадр %d из %d", panel + 1, (int)panelsNow()->size());
 		float tw = G.textW(sl, 18) + 24;
 		G.fillRR(W - tw - 10, H - 42, tw, 32, 16, rgba(0, 0, 0, 150));
 		G.text(sl, W - 10 - tw / 2, H - 26, 18, rgba(255, 255, 255), Align::Center);

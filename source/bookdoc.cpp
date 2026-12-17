@@ -588,7 +588,13 @@ bool BookDoc::loadEpub(std::string& err) {
 				else if (t.name == "meta") {
 					const std::string* nm = t.attr("name");
 					const std::string* ct = t.attr("content");
+					const std::string* prop = t.attr("property");
 					if (nm && ct && *nm == "cover") coverId = *ct;
+					if (nm && ct && *nm == "calibre:series") series = *ct;
+					if (nm && ct && *nm == "calibre:series_index") seriesNo = atof(ct->c_str());
+					// EPUB 3: <meta property="belongs-to-collection">Name</meta>, <meta property="group-position">2</meta>
+					if (prop && *prop == "belongs-to-collection" && series.empty()) field = "series";
+					if (prop && *prop == "group-position" && seriesNo == 0) field = "seriesNo";
 				} else if (t.name == "item") {
 					const std::string *id = t.attr("id"), *href = t.attr("href"), *mt = t.attr("media-type"), *pr = t.attr("properties");
 					if (id && href) manifest[*id] = {resolve(opfPath, *href), mt ? *mt : "", pr ? *pr : ""};
@@ -605,6 +611,8 @@ bool BookDoc::loadEpub(std::string& err) {
 				while (!v.empty() && isspace((unsigned char)v[0])) v.erase(0, 1);
 				if (field == "title") title += v;
 				else if (field == "creator") author += v;
+				else if (field == "series") series += v;
+				else if (field == "seriesNo") seriesNo = atof(v.c_str());
 				else lang += v;
 			} else if (t.type == XmlToken::Close) field.clear();
 		}
@@ -775,6 +783,10 @@ struct Fb2Parser {
 				if (inDesc) {
 					if (inTitleInfo) {
 						if (n == "book-title" || n == "first-name" || n == "middle-name" || n == "last-name" || n == "lang") field = n;
+						else if (n == "sequence" && doc.series.empty()) {
+							if (const std::string* sn = t.attr("name")) doc.series = *sn;
+							if (const std::string* no = t.attr("number")) doc.seriesNo = atof(no->c_str());
+						}
 						else if (n == "image") {
 							const std::string* h = t.attr("href");
 							if (h && doc.coverRef.empty()) doc.coverRef = h->rfind('#', 0) == 0 ? h->substr(1) : *h;
@@ -1222,6 +1234,8 @@ bool loadBookMeta(const std::string& path, BookMeta& out, bool wantCover) {
 	if (!d.load(path, err)) return false;
 	out.title = d.title;
 	out.author = d.author;
+	out.series = d.series;
+	out.seriesNo = d.seriesNo;
 	if (wantCover && !d.coverRef.empty()) d.image(d.coverRef, out.cover);
 	return true;
 }

@@ -13,6 +13,8 @@ public:
 	virtual void draw(float W, float H) = 0;
 	virtual void key(Key) {}
 	virtual void tap(float, float) {}
+	/** A finger held still on one spot for half a second. */
+	virtual void longPress(float, float) {}
 	/** Finger moved by (dx, dy); (x, y) is its current position. */
 	virtual void drag(float, float, float, float) {}
 	virtual void dragEnd(float, float) {}

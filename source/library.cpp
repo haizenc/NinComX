@@ -1,3 +1,4 @@
+#include "app.h"
 #include "i18n.h"
 #include "library.h"
 #include "platform.h"
@@ -477,8 +478,7 @@ void applyProbe(Series& s, const Probe& p) {
 	if (changed) saveState();
 }
 
-static std::string dayKey() {
-	time_t t = time(nullptr);
+static std::string dayKey(time_t t = time(nullptr)) {
 	struct tm lt;
 	localtime_r(&t, &lt);
 	char buf[40];
@@ -486,7 +486,34 @@ static std::string dayKey() {
 	return buf;
 }
 
+int pagesOnDay(time_t t) {
+	std::string k = dayKey(t);
+	double p = 0;
+	for (const char* key : {"stats", "bstats"})
+		if (S.contains(key) && S[key].is_object() && S[key].contains("days") && S[key]["days"].is_object() && S[key]["days"].contains(k))
+			p += S[key]["days"][k].value("p", 0.0);
+	return (int)p;
+}
+
+int dailyGoal() { return std::max(0, iget("goal", 0)); }
+
+int readingStreak() {
+	int need = std::max(1, dailyGoal());
+	time_t now = time(nullptr);
+	int n = 0;
+	// today still counts as "in progress": a streak that ended yesterday is not broken yet
+	int start = pagesOnDay(now) >= need ? 0 : 1;
+	for (int i = start; i < 400; i++) {
+		if (pagesOnDay(now - (time_t)i * 86400) >= need) n++;
+		else break;
+	}
+	return n;
+}
+
+int bestStreak() { return std::max(readingStreak(), iget("streakBest", 0)); }
+
 void addStats(int pages, double ms, const char* key) {
+	int before = pagesOnDay(time(nullptr));
 	json& st = S[key];
 	if (!st.is_object()) st = {{"pages", 0}, {"ms", 0}, {"days", json::object()}};
 	st["pages"] = st.value("pages", 0.0) + pages;
@@ -497,6 +524,12 @@ void addStats(int pages, double ms, const char* key) {
 	day["p"] = day.value("p", 0.0) + pages;
 	day["ms"] = day.value("ms", 0.0) + ms;
 	json& days = st["days"];
-	while (days.size() > 90) days.erase(days.begin());
+	while (days.size() > 120) days.erase(days.begin());
+	int goal = dailyGoal(), after = before + pages;
+	if (goal > 0 && before < goal && after >= goal) app::toast(trf("Цель на сегодня выполнена: %d стр.", goal));
+	if (pages > 0) {
+		int run = readingStreak();
+		if (run > iget("streakBest", 0)) S["streakBest"] = run;
+	}
 	saveState();
 }

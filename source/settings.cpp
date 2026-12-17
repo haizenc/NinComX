@@ -1,6 +1,7 @@
 #include "i18n.h"
 #include "views.h"
 #include "bookfont.h"
+#include "platform.h"
 #include <algorithm>
 #include <cmath>
 
@@ -47,14 +48,6 @@ int lineIndex() {
 	return best;
 }
 const char* MARGIN_NAMES[] = {"узкие", "средние", "широкие"};
-const char* BGS[] = {"paper", "sepia", "gray", "night"};
-const char* BG_NAMES[] = {"бумага", "сепия", "серый", "ночь"};
-int bgIndex() {
-	std::string v = sget("bk_theme", "paper");
-	for (int i = 0; i < 4; i++)
-		if (v == BGS[i]) return i;
-	return 0;
-}
 
 void flip(const char* k, bool def) {
 	S[k] = !bget(k, def);
@@ -77,6 +70,99 @@ int themeIndex() {
 	return 0;
 }
 
+
+// ---------- book layout presets ----------
+
+const char* PRESET_KEYS[] = {"bk_font", "bk_px", "bk_line", "bk_margin", "bk_justify", "bk_hyphen", "bk_para", "bk_theme", "bk_hue", "bk_lum", "bk_grain", "night", "warmth"};
+
+json& presets() {
+	if (!S["bk_presets"].is_array()) {
+		// a few to start with; they can be deleted like the user's own
+		S["bk_presets"] = json::array({
+		    {{"name", "Дневной"}, {"v", {{"bk_font", "ptserif"}, {"bk_px", 26}, {"bk_line", 1.4}, {"bk_margin", 1}, {"bk_theme", "paper"}, {"night", false}}}},
+		    {{"name", "Вечерний"}, {"v", {{"bk_font", "ptserif"}, {"bk_px", 26}, {"bk_line", 1.4}, {"bk_margin", 1}, {"bk_theme", "darksepia"}, {"night", false}}}},
+		    {{"name", "Ночной"}, {"v", {{"bk_font", "ptsans"}, {"bk_px", 26}, {"bk_line", 1.55}, {"bk_margin", 1}, {"bk_theme", "oled"}, {"night", true}, {"warmth", 0.6}}}},
+		    {{"name", "Крупный"}, {"v", {{"bk_font", "ptsans"}, {"bk_px", 36}, {"bk_line", 1.55}, {"bk_margin", 0}, {"bk_theme", "cream"}, {"night", false}}}},
+		});
+	}
+	return S["bk_presets"];
+}
+
+/** Index of the preset that matches the current settings, or -1. */
+int presetNow() {
+	json& p = presets();
+	for (size_t i = 0; i < p.size(); i++) {
+		if (!p[i].is_object() || !p[i]["v"].is_object()) continue;
+		bool same = true;
+		for (auto it = p[i]["v"].begin(); it != p[i]["v"].end() && same; ++it) {
+			if (!S.contains(it.key())) {
+				same = false;
+				break;
+			}
+			const json& a = S[it.key()];
+			const json& b = it.value();
+			if (a.is_number() && b.is_number()) same = std::fabs(a.get<double>() - b.get<double>()) < 1e-6;
+			else same = a == b;
+		}
+		if (same) return (int)i;
+	}
+	return -1;
+}
+
+void applyPreset(int i) {
+	json& p = presets();
+	if (i < 0 || i >= (int)p.size() || !p[i]["v"].is_object()) return;
+	for (auto it = p[i]["v"].begin(); it != p[i]["v"].end(); ++it) S[it.key()] = it.value();
+	app::toast(trf("Пресет «%s»", tr(p[i].value("name", std::string("?")).c_str())));
+}
+
+void savePreset() {
+	std::string name;
+	int cur = presetNow();
+	std::string def = cur >= 0 ? presets()[cur].value("name", std::string()) : "";
+	if (!keyboardInput(def, tr("Сохранить"), tr("Название пресета"), 40, name) || name.empty()) return;
+	json v = json::object();
+	for (const char* k : PRESET_KEYS)
+		if (S.contains(k)) v[k] = S[k];
+	json& p = presets();
+	for (auto& e : p)
+		if (e.value("name", std::string()) == name) {
+			e["v"] = v;
+			app::toast(trf("Пресет «%s» обновлён", name.c_str()));
+			return;
+		}
+	p.push_back({{"name", name}, {"v", v}});
+	app::toast(trf("Пресет «%s» сохранён", name.c_str()));
+}
+
+void deletePreset() {
+	int cur = presetNow();
+	if (cur < 0) return app::toast(tr("Текущие настройки не совпадают ни с одним пресетом"));
+	json& p = presets();
+	std::string name = p[cur].value("name", std::string());
+	p.erase(p.begin() + cur);
+	app::toast(trf("Пресет «%s» удалён", tr(name.c_str())));
+}
+
+const int AUTO_SECS[] = {5, 8, 10, 15, 20, 30, 45, 60, 90, 120};
+int autoIndex(const char* key, int def) {
+	int v = iget(key, def), best = 0;
+	for (int i = 0; i < 10; i++)
+		if (std::abs(AUTO_SECS[i] - v) < std::abs(AUTO_SECS[best] - v)) best = i;
+	return best;
+}
+Row autoToggle() {
+	return {"Автолистание", "Страницы перелистываются сами, пока открыта читалка", RowKind::Toggle, nullptr, [] { return gAutoTurn ? 1.0 : 0.0; },
+	        [](int) {
+		        gAutoTurn = !gAutoTurn;
+		        app::toast(tr(gAutoTurn ? "Автолистание включено" : "Автолистание выключено"));
+	        }};
+}
+Row autoInterval(const char* key, const char* title, const char* desc) {
+	return {title, desc, RowKind::Choice, [key] { return trf("%d с", AUTO_SECS[autoIndex(key, 20)]); }, nullptr,
+	        [key](int d) { S[key] = AUTO_SECS[std::clamp(autoIndex(key, 20) + d, 0, 9)]; }};
+}
+
 struct Cat {
 	const char* name;
 	std::vector<Row> rows;
@@ -86,10 +172,28 @@ std::vector<Cat>& cats() {
 	static std::vector<Cat> c = {
 	    {"Чтение",
 	     {
+	         {"Цель на день", "Сколько страниц читать в день; видно в статистике", RowKind::Choice,
+	          [] {
+		          int g = iget("goal", 0);
+		          return g ? trf("%d стр.", g) : std::string(tr("нет"));
+	          },
+	          nullptr,
+	          [](int d) {
+		          static const int G[] = {0, 10, 20, 30, 50, 75, 100, 150, 200, 300};
+		          int g = iget("goal", 0), i = 0;
+		          for (int k = 0; k < 10; k++)
+			          if (G[k] <= g) i = k;
+		          S["goal"] = G[(i + d + 10) % 10];
+	          }},
+	         autoInterval("auto_s", "Автолистание: интервал", "Сколько секунд на страницу; в ленте — на один экран"),
 	         {"Направление чтения по умолчанию", "В панели читалки можно задать своё для каждой серии", RowKind::Choice,
 	          [] { return std::string(tr(bget("rtl", true) ? "справа налево" : "слева направо")); }, nullptr, [](int) { flip("rtl", true); }},
 	         {"Масштаб по умолчанию", "Как страница вписывается в экран", RowKind::Choice, [] { return std::string(tr(FIT_NAMES[fitIndex()])); }, nullptr,
 	          [](int d) { S["fit"] = FITS[(fitIndex() + d + 3) % 3]; }},
+	         {"Две страницы рядом", "В горизонтальном положении показывать разворот из двух страниц", RowKind::Toggle, nullptr,
+	          [] { return bget("dual", false) ? 1.0 : 0.0; }, [](int) { flip("dual", false); }},
+	         {"Обложка отдельно", "С двумя страницами рядом первая страница показывается одна", RowKind::Toggle, nullptr,
+	          [] { return bget("dualCover", true) ? 1.0 : 0.0; }, [](int) { flip("dualCover", true); }},
 	         {"Обрезка полей", "Убирает белые края скана, страница становится крупнее", RowKind::Toggle, nullptr,
 	          [] { return bget("crop", true) ? 1.0 : 0.0; }, [](int) { flip("crop", true); }},
 	         {"Развороты", "Широкая страница: повернуть экран или показать по половинкам", RowKind::Choice,
@@ -148,6 +252,23 @@ std::vector<Cat>& cats() {
 	     }},
 	    {"Книги",
 	     {
+	         autoInterval("bk_auto_s", "Автолистание: интервал", "Сколько секунд на страницу книги"),
+	         {"Пресет", "Сохранённый набор оформления: шрифт, размер, поля, фон", RowKind::Choice,
+	          [] {
+		          int i = presetNow();
+		          return i >= 0 ? std::string(tr(presets()[i].value("name", std::string()).c_str())) : std::string(tr("свои настройки"));
+	          },
+	          nullptr,
+	          [](int d) {
+		          int n = (int)presets().size();
+		          if (!n) return;
+		          int i = presetNow();
+		          applyPreset(i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n);
+	          }},
+	         {"Сохранить пресет", "Запомнить текущее оформление под своим названием", RowKind::Action, [] { return std::string(tr("Сохранить")); },
+	          nullptr, [](int) { savePreset(); }},
+	         {"Удалить пресет", "Удаляет пресет, выбранный сейчас", RowKind::Action, [] { return std::string(tr("Удалить")); }, nullptr,
+	          [](int) { deletePreset(); }},
 	         {"Шрифт", "Свои шрифты .ttf/.otf можно положить в /switch/nincomx/fonts", RowKind::Choice,
 	          [] {
 		          const FontFamily& f = BF.families()[BF.familyIndex(sget("bk_font", "ptserif"))];
@@ -171,7 +292,32 @@ std::vector<Cat>& cats() {
 	          [] { return std::string(tr(sget("bk_para", "indent") == "indent" ? "отступ первой строки" : "интервал между абзацами")); }, nullptr,
 	          [](int) { S["bk_para"] = sget("bk_para", "indent") == "indent" ? "gap" : "indent"; }},
 	         {"Фон страницы", "Цвет бумаги и текста в книгах", RowKind::Choice,
-	          [] { return std::string(tr(BG_NAMES[bgIndex()])); }, nullptr, [](int d) { S["bk_theme"] = BGS[(bgIndex() + d + 4) % 4]; }},
+	          [] { return std::string(tr(bookThemeName(bookThemeIndex()))); }, nullptr,
+	          [](int d) { S["bk_theme"] = bookThemeId((bookThemeIndex() + d + bookThemeCount()) % bookThemeCount()); }},
+	         {"Свой цвет: оттенок", "Выбирает «свой цвет» фона страницы", RowKind::Slider,
+	          [] { return std::to_string((int)std::lround(std::clamp(dget("bk_hue", 0.11), 0.0, 1.0) * 360)) + "°"; },
+	          [] { return std::clamp(dget("bk_hue", 0.11), 0.0, 1.0); },
+	          [](int d) {
+		          S["bk_hue"] = std::fmod(std::clamp(dget("bk_hue", 0.11), 0.0, 1.0) + d * 0.025 + 1.0, 1.0);
+		          S["bk_theme"] = "custom";
+	          },
+	          [](double f) {
+		          S["bk_hue"] = std::clamp(f, 0.0, 1.0);
+		          S["bk_theme"] = "custom";
+	          }},
+	         {"Свой цвет: яркость", "Светлый фон с тёмным текстом или тёмный со светлым", RowKind::Slider,
+	          [] { return std::to_string((int)std::lround(std::clamp(dget("bk_lum", 0.9), 0.0, 1.0) * 100)) + "%"; },
+	          [] { return std::clamp(dget("bk_lum", 0.9), 0.0, 1.0); },
+	          [](int d) {
+		          S["bk_lum"] = std::clamp(std::round((dget("bk_lum", 0.9) + d * 0.05) * 20) / 20, 0.0, 1.0);
+		          S["bk_theme"] = "custom";
+	          },
+	          [](double f) {
+		          S["bk_lum"] = std::clamp(std::round(f * 20) / 20, 0.0, 1.0);
+		          S["bk_theme"] = "custom";
+	          }},
+	         {"Текстура бумаги", "Лёгкое зерно поверх цвета страницы", RowKind::Toggle, nullptr, [] { return bget("bk_grain", false) ? 1.0 : 0.0; },
+	          [](int) { flip("bk_grain", false); }},
 	     }},
 	};
 	return c;
@@ -324,21 +470,67 @@ void SettingsView::tap(float x, float y) {
 
 // ---------- settings over the page ----------
 
+static Row& quickRow(const std::vector<std::pair<int, int>>& rows, const std::vector<int>& shown, int i) {
+	static Row toggle = autoToggle();
+	auto rc = rows[shown[i]];
+	if (rc.first < 0) return toggle;
+	return cats()[rc.first].rows[rc.second];
+}
+#define rowAt(i) quickRow(rows, shown, i)
+
+bool gAutoTurn = false;
+
 QuickSettingsView::QuickSettingsView(View* b, int k) : below(b), kind(k) {
 	// rows of the full settings, so both screens always agree
-	if (kind == BOOKS)
-		for (int i = 0; i < (int)cats()[CAT_BOOKS_IDX].rows.size(); i++) rows.push_back({CAT_BOOKS_IDX, i});
-	else
+	if (kind == BOOKS) {
+		for (int i = 0; i < (int)cats()[CAT_BOOKS_IDX].rows.size(); i++)
+			if (std::string(cats()[CAT_BOOKS_IDX].rows[i].title) != "Автолистание: интервал") rows.push_back({CAT_BOOKS_IDX, i});
+	} else {
 		for (int i = 0; i < (int)cats()[CAT_IMAGE_IDX].rows.size(); i++) rows.push_back({CAT_IMAGE_IDX, i});
+		auto& rd = cats()[0].rows;
+		for (int i = 0; i < (int)rd.size(); i++)
+			if (std::string(rd[i].title) == "Две страницы рядом" || std::string(rd[i].title) == "Обложка отдельно") rows.push_back({0, i});
+	}
 	rows.push_back({1, 2}); // night mode
 	rows.push_back({1, 3}); // warm tint
+	// auto page turn: the switch (only here, it lasts while the reader is open) and the interval
+	rows.push_back({-1, 0});
+	auto& rc = cats()[kind == BOOKS ? CAT_BOOKS_IDX : 0].rows;
+	for (int i = 0; i < (int)rc.size(); i++)
+		if (std::string(rc[i].title) == "Автолистание: интервал") rows.push_back({kind == BOOKS ? CAT_BOOKS_IDX : 0, i});
 }
 
+void QuickSettingsView::refresh() {
+	// the sliders of the custom colour only matter when it is chosen
+	bool custom = sget("bk_theme", "paper") == "custom";
+	int keep = sel >= 0 && sel < (int)shown.size() ? shown[sel] : -1; // stay on the same row when others appear or go
+	shown.clear();
+	for (int i = 0; i < (int)rows.size(); i++) {
+		if (rows[i].first < 0) {
+			shown.push_back(i);
+			continue;
+		}
+		const Row& r = cats()[rows[i].first].rows[rows[i].second];
+		if (!custom && std::string(r.title).rfind("Свой цвет", 0) == 0) continue;
+		if (std::string(r.title) == "Удалить пресет" && presetNow() < 0) continue;
+		shown.push_back(i);
+	}
+	if (keep >= 0) {
+		int best = -1;
+		for (int k = 0; k < (int)shown.size(); k++)
+			if (shown[k] <= keep) best = k;
+		if (best >= 0) sel = best;
+	}
+	sel = std::clamp(sel, 0, std::max(0, (int)shown.size() - 1));
+}
+
+
 QuickSettingsView::Geo QuickSettingsView::geo(float W, float H) {
+	refresh();
 	Geo g;
-	g.cols = W >= 1000 ? 2 : 1;
-	g.perCol = ((int)rows.size() + g.cols - 1) / g.cols;
-	g.rowH = 52;
+	g.cols = W >= 1000 ? (shown.size() > 8 ? 3 : 2) : 1;
+	g.perCol = ((int)shown.size() + g.cols - 1) / g.cols;
+	g.rowH = 48;
 	g.colW = (W - 32 - 16 * (g.cols - 1)) / g.cols;
 	g.y0 = H - (52 + g.perCol * g.rowH + 40);
 	return g;
@@ -357,7 +549,7 @@ void QuickSettingsView::applied() {
 }
 
 void QuickSettingsView::change(int i, int dir) {
-	Row& r = cats()[rows[i].first].rows[rows[i].second];
+	Row& r = rowAt(i);
 	if (r.kind == RowKind::Action && dir < 0) return;
 	r.step(r.kind == RowKind::Toggle || r.kind == RowKind::Action ? 1 : dir);
 	applied();
@@ -371,8 +563,8 @@ void QuickSettingsView::draw(float W, float H) {
 	G.fillRR(W / 2 - 24, g.y0 + 8, 48, 4, 2, t.track);
 	G.text(tr(kind == BOOKS ? "Оформление книги" : "Изображение"), 24, g.y0 + 32, 18, t.text);
 	G.text(tr("X — все настройки"), W - 24, g.y0 + 32, 14, t.muted, Align::Right);
-	for (int i = 0; i < (int)rows.size(); i++) {
-		const Row& r = cats()[rows[i].first].rows[rows[i].second];
+	for (int i = 0; i < (int)shown.size(); i++) {
+		const Row& r = rowAt(i);
 		float x, y;
 		rowRect(g, i, x, y);
 		bool on = i == sel;
@@ -410,7 +602,7 @@ void QuickSettingsView::draw(float W, float H) {
 
 void QuickSettingsView::key(Key k) {
 	Geo g = geo(app::width(), app::height());
-	int n = (int)rows.size();
+	int n = (int)shown.size();
 	if (k == Key::B || k == Key::Minus || k == Key::Plus) {
 		saveStateNow();
 		return app::pop();
@@ -435,12 +627,12 @@ void QuickSettingsView::tap(float x, float y) {
 		saveStateNow();
 		return app::pop(); // a tap on the page closes the sheet
 	}
-	for (int i = 0; i < (int)rows.size(); i++) {
+	for (int i = 0; i < (int)shown.size(); i++) {
 		float rx0, ry0;
 		rowRect(g, i, rx0, ry0);
 		if (x < rx0 || x > rx0 + g.colW || y < ry0 || y > ry0 + g.rowH) continue;
 		sel = i;
-		Row& r = cats()[rows[i].first].rows[rows[i].second];
+		Row& r = rowAt(i);
 		float valW = g.colW * 0.5f, rx = rx0 + g.colW - 16;
 		if (r.kind == RowKind::Slider) {
 			float tw = valW - 70, sx = rx - 56 - tw;
@@ -459,8 +651,8 @@ void QuickSettingsView::drag(float, float, float x, float y) {
 	// dragging along a slider moves it
 	float W = app::width(), H = app::height();
 	Geo g = geo(W, H);
-	if (sel < 0 || sel >= (int)rows.size()) return;
-	Row& r = cats()[rows[sel].first].rows[rows[sel].second];
+	if (sel < 0 || sel >= (int)shown.size()) return;
+	Row& r = rowAt(sel);
 	if (r.kind != RowKind::Slider || !r.set) return;
 	float rx0, ry0;
 	rowRect(g, sel, rx0, ry0);

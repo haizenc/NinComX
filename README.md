@@ -40,6 +40,9 @@ pick one in Settings → Display & theme → Language.
 - Animated swipe, pinch and right-stick zoom, double tap
 - Portrait mode (Y button) and one-handed controls
 - Double-page spreads in portrait: rotate the screen or show them half by half
+- Two pages side by side in landscape (right to left for manga), cover on its own
+- Panel by panel: panels are found on the page and shown one at a time, the rest dimmed
+- Auto page turn, or a steady scroll in strip mode
 - Automatic margin trimming, background matched to the page edges
 - Brightness, contrast and sharpness; night mode with a warm tint — adjusted over the page,
   so you see the result at once
@@ -54,7 +57,11 @@ pick one in Settings → Display & theme → Language.
 - Six built-in typefaces with Cyrillic (PT Serif, PT Sans, Spectral, Old Standard, IBM Plex Serif,
   Fira Sans), plus your own `.ttf` / `.otf` fonts from `switch/nincomx/fonts/`
 - Adjustable size, line spacing, margins and paragraph style
-- Four page colours (paper, sepia, grey, night) plus the night mode tint
+- Fifteen page colours, from white and cream to slate and OLED black, a custom colour,
+  an optional paper texture and the night mode tint
+- Layout presets: day, evening, night, large print, and your own
+- Dictionary: hold a word (or pick it with the D-pad) to see it in your StarDict dictionaries
+- Auto page turn with an adjustable interval
 - Table of contents, footnotes in a pop-up, slider through the whole book
 - Bookmarks with a ribbon on the page, and full-text search through the whole book
   (case and ё/е insensitive) with the hit marked on the page
@@ -66,13 +73,17 @@ pick one in Settings → Display & theme → Language.
 **Library**
 - "Continue reading", covers, progress per series and chapter
 - Search, sorting, filter by not started / reading / finished
+- Favourites and your own tags for comic series
+- Book series from FB2 and EPUB metadata, sorted in order; shelves: reading, want to read, finished
 - Rename, mark as unread, delete from the SD card
-- Reading statistics for the last two weeks, separately for comics and books
+- Reading statistics for the last two weeks, separately for comics and books;
+  a daily page goal and the number of days in a row
 - 4 themes, English and Russian interface
 
 **Wi-Fi upload** — open the address shown on the console in any browser and drop files or whole
-folders. Non-Latin file names are kept. The same page downloads a backup of your progress,
-bookmarks and settings, and restores it.
+folders. Non-Latin file names are kept. The same page lists everything on the memory card
+(download a file back, rename or delete it), takes StarDict dictionaries, and downloads or
+restores a backup of your progress, bookmarks and settings.
 
 **Updates** — menu → *Check for updates* downloads the latest release from GitHub and replaces
 the NRO in place; restart the app to open the new version.
@@ -131,6 +142,12 @@ To launch the app like a game, create a forwarder, for example with
 Pick `switch/nincomx.nro` and install the resulting NSP with DBI or Goldleaf (sigpatches are
 required). To update the app later, use *Check for updates* in the menu or replace `nincomx.nro`.
 
+### Dictionaries
+
+Put StarDict dictionaries (`.ifo` + `.idx` + `.dict` or `.dict.dz`) into `switch/nincomx/dict/`,
+or drop them on the Wi-Fi page (single files, `.zip` or `.tar.gz` / `.tar.bz2` archives).
+In a book, hold a word, or choose *Dictionary* in the panel and pick a word with the D-pad.
+
 ### Your own fonts
 
 Put `.ttf` or `.otf` files into `switch/nincomx/fonts/`. Files of one family are grouped by name:
@@ -154,10 +171,11 @@ Static fonts work best; for a variable font only its default style is used.
 | | X | mode: fit page / fit width / strip |
 | | − | reading direction |
 | | right stick | zoom, press to reset |
-| Panel | ↓, then ← → and A | quick buttons |
-| | − | image settings over the page |
+| Panel | ↓, then ← → and A | quick buttons (crop, night, direction, mode, bookmark, panels, rotate) |
+| | − | image settings over the page, auto page turn, two pages side by side |
 | Book | ← → / L R / swipe / tap the edges | turn pages |
-| | A or tap in the middle | panel: contents, bookmark, font size, typeface, page colour |
+| | A or tap in the middle | panel: contents, bookmark, font size, typeface, page colour, dictionary |
+| | hold a word | look it up in the dictionaries |
 | | X | contents, bookmarks and search (L / R switch tabs) |
 | | press the right stick | add or remove a bookmark |
 | | − | book settings over the page (X inside: all settings) |

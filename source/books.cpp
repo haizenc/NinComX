@@ -1,5 +1,6 @@
 #include "bookdoc.h"
 #include "bookfont.h"
+#include "dict.h"
 #include "i18n.h"
 #include "image.h"
 #include "platform.h"
@@ -98,7 +99,8 @@ SDL_Texture* bookCover(const std::string& path, int w, int h) {
 	auto it = bookCovers.find(path);
 	if (it == bookCovers.end()) {
 		bookCovers[path] = CoverEntry();
-		bool needMeta = !meta().contains(path);
+		// older entries have no series yet ("s"): read the book once more for it
+		bool needMeta = !meta().contains(path) || !meta()[path].is_object() || !meta()[path].contains("s");
 		W.post([path, needMeta] {
 			auto img = std::make_shared<Img>();
 			std::vector<uint8_t> bytes;
@@ -118,14 +120,15 @@ SDL_Texture* bookCover(const std::string& path, int w, int h) {
 					if (encodeJpeg(*img, 85, jpg)) writeAll(coverFile(path), jpg.data(), jpg.size());
 				}
 			}
-			std::string title = m.title, author = m.author;
-			W.toMain([path, img, haveMeta, title, author] {
+			std::string title = m.title, author = m.author, series = m.series;
+			double seriesNo = m.seriesNo;
+			W.toMain([path, img, haveMeta, title, author, series, seriesNo] {
 				auto it = bookCovers.find(path);
 				if (it == bookCovers.end()) return;
 				it->second.img = img;
 				it->second.state = img ? CoverEntry::Ready : CoverEntry::None;
 				if (haveMeta) {
-					meta()[path] = {{"t", title}, {"a", author}};
+					meta()[path] = {{"t", title}, {"a", author}, {"s", series}, {"n", seriesNo}};
 					saveState();
 					if (gBooks) gBooks->enter();
 				}
@@ -213,6 +216,34 @@ BooksView::~BooksView() {
 	if (gBooks == this) gBooks = nullptr;
 }
 
+static std::string bookSort() { return sget("bk_sort", sget("sort", "recent") == "name" ? "name" : "recent"); }
+static std::string bookFilter() { return sget("bk_filter", "all"); }
+
+static std::string bookSortLabel(const std::string& s) {
+	if (s == "name") return tr("по названию");
+	if (s == "author") return tr("по автору");
+	if (s == "series") return tr("по сериям");
+	return tr("сначала недавние");
+}
+
+static std::string bookFilterLabel(const std::string& f) {
+	if (f.rfind("series:", 0) == 0) return trf("серия «%s»", f.substr(7).c_str());
+	if (f == "reading") return tr("читаю");
+	if (f == "want") return tr("хочу прочитать");
+	if (f == "done") return tr("прочитанные");
+	if (f == "new") return tr("не начатые");
+	return tr("все");
+}
+
+static std::string seriesLine(const BookItem& b) {
+	if (b.series.empty()) return "";
+	if (b.seriesNo <= 0) return b.series;
+	char n[32];
+	if (b.seriesNo == std::floor(b.seriesNo)) snprintf(n, sizeof n, "%d", (int)b.seriesNo);
+	else snprintf(n, sizeof n, "%.1f", b.seriesNo);
+	return b.series + " · " + n;
+}
+
 void BooksView::reload() {
 	libraryDirty = false;
 	mkdirs(BOOKS_DIR);
@@ -234,30 +265,56 @@ void BooksView::refresh() {
 		if (fallback.size() > 4 && lowerAscii(fallback.substr(fallback.size() - 4)) == ".fb2") fallback.resize(fallback.size() - 4);
 		b.title = fallback;
 		b.author.clear();
+		b.series.clear();
+		b.seriesNo = 0;
 		json& m = meta();
 		if (m.contains(b.path) && m[b.path].is_object()) {
 			std::string t = m[b.path].value("t", "");
 			if (!t.empty()) b.title = t;
 			b.author = m[b.path].value("a", "");
+			b.series = m[b.path].value("s", "");
+			b.seriesNo = m[b.path].value("n", 0.0);
 		}
+		b.want = S.contains("bshelf") && S["bshelf"].is_object() && S["bshelf"].value(b.path, std::string()) == "want";
 		if (S.contains("names") && S["names"].is_object() && S["names"].contains(b.path) && S["names"][b.path].is_string() && b.author.empty())
 			b.title = S["names"][b.path].get<std::string>();
+		// a title the user gave the book (from the web page) wins over the one in the file
+		if (S.contains("btitle") && S["btitle"].is_object() && S["btitle"].contains(b.path) && S["btitle"][b.path].is_string())
+			b.title = S["btitle"][b.path].get<std::string>();
 		b.t = 0;
 		b.pct = 0;
 		b.done = false;
 		if (json* pr = progressOf(b.path)) {
 			b.t = pr->value("t", 0.0);
 			b.pct = pr->value("p", 0.0);
-			b.done = b.pct >= 0.995;
+			b.done = b.pct >= 0.995 || pr->value("d", false);
 		}
 	}
 	items.clear();
-	std::string q = lowerUtf8(query);
-	for (auto& b : all)
-		if (q.empty() || lowerUtf8(b.title + " " + b.author).find(q) != std::string::npos) items.push_back(b);
-	bool recent = sget("sort", "recent") == "recent";
+	std::string q = lowerUtf8(query), f = bookFilter();
+	std::string ser = f.rfind("series:", 0) == 0 ? f.substr(7) : "";
+	for (auto& b : all) {
+		if (!q.empty() && lowerUtf8(b.title + " " + b.author + " " + b.series).find(q) == std::string::npos) continue;
+		if (f == "reading" && (b.done || b.pct <= 0.001)) continue;
+		if (f == "new" && (b.done || b.pct > 0.001)) continue;
+		if (f == "done" && !b.done) continue;
+		if (f == "want" && !b.want) continue;
+		if (!ser.empty() && b.series != ser) continue;
+		items.push_back(b);
+	}
+	std::string sort = bookSort();
 	std::stable_sort(items.begin(), items.end(), [&](const BookItem& a, const BookItem& b) {
-		if (recent && a.t != b.t) return a.t > b.t;
+		if (sort == "recent" && a.t != b.t) return a.t > b.t;
+		if (sort == "author" && a.author != b.author) {
+			if (a.author.empty() != b.author.empty()) return b.author.empty();
+			return natLess(a.author, b.author);
+		}
+		if (sort == "series" || !ser.empty()) {
+			// books of a series together and in order; books without a series after them
+			if (a.series.empty() != b.series.empty()) return b.series.empty();
+			if (a.series != b.series) return natLess(a.series, b.series);
+			if (a.seriesNo != b.seriesNo) return a.seriesNo < b.seriesNo;
+		}
 		return natLess(a.title, b.title);
 	});
 }
@@ -326,6 +383,9 @@ void BooksView::draw(float W, float H) {
 	if (items.empty() && !query.empty()) {
 		G.text(tr("Ничего не найдено: «") + G.fit(query, 26, W - 320) + "»", W / 2, H / 2 - 20, 26, t.text, Align::Center);
 		G.text(tr("B — показать всю библиотеку"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
+	} else if (items.empty() && bookFilter() != "all") {
+		G.text(std::string(tr("Нет книг: ")) + bookFilterLabel(bookFilter()), W / 2, H / 2 - 20, 26, t.text, Align::Center);
+		G.text(tr("«−» → Показывать: все"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
 	} else if (items.empty()) {
 		G.text(tr("Книг пока нет"), W / 2, H / 2 - 60, 30, t.text, Align::Center);
 		G.text(tr("Скопируйте книги на карту памяти в папку"), W / 2, H / 2 - 8, 20, t.muted, Align::Center);
@@ -364,7 +424,7 @@ void BooksView::draw(float W, float H) {
 			}
 		}
 		std::string sortName = !query.empty() ? tr("поиск «") + G.fit(query, 15, W * 0.4f) + tr("» · B — сбросить")
-		                                      : sget("sort", "recent") == "recent" ? tr("сначала недавние") : tr("по названию");
+		                                      : bookSortLabel(bookSort()) + (bookFilter() != "all" ? " · " + bookFilterLabel(bookFilter()) : std::string());
 		float lw = G.text(tr("Книги"), L.pad, L.gridY - 20, 20, t.text);
 		G.text(std::to_string(items.size()) + " · " + sortName, L.pad + lw + 12, L.gridY - 19, 15, t.muted);
 		G.clip(0, L.gridY - 6, W, L.viewH + 6);
@@ -392,8 +452,15 @@ void BooksView::drawTile(int i, const Layout& L) {
 		G.fillRect(x, y + L.coverH - 5, L.colW, 5, rgba(0, 0, 0, 140));
 		G.fillRect(x, y + L.coverH - 5, (float)(L.colW * b.pct), 5, t.accent);
 	}
+	if (!b.done && b.want) {
+		float bw = G.textW(tr("хочу"), 12) + 16;
+		G.fillRR(x + L.colW - bw - 6, y + 6, bw, 22, 11, hex("#0b0c0f"));
+		G.text(tr("хочу"), x + L.colW - 6 - bw / 2, y + 17, 12, hex("#ffc94a"), Align::Center);
+	}
 	G.text(G.fit(b.title, 14, L.colW), x, y + L.coverH + 18, 14, t.text);
-	if (!b.author.empty()) G.text(G.fit(b.author, 12, L.colW), x, y + L.coverH + 36, 12, t.muted);
+	// under the title: the series when books are grouped by series, else the author
+	std::string sub = (bookSort() == "series" || bookFilter().rfind("series:", 0) == 0) && !b.series.empty() ? seriesLine(b) : b.author;
+	if (!sub.empty()) G.text(G.fit(sub, 12, L.colW), x, y + L.coverH + 36, 12, t.muted);
 }
 
 void BooksView::open(const BookItem& b) { app::push(new BookReaderView(b.path)); }
@@ -469,6 +536,7 @@ void BooksView::askDelete(BookItem b) {
 		if (S.contains("books") && S["books"].is_object()) S["books"].erase(b.path);
 		meta().erase(b.path);
 		if (S.contains("bmarks") && S["bmarks"].is_object()) S["bmarks"].erase(b.path);
+		if (S.contains("bshelf") && S["bshelf"].is_object()) S["bshelf"].erase(b.path);
 		dropBookCover(b.path);
 		all.erase(std::remove_if(all.begin(), all.end(), [&](const BookItem& x) { return x.path == b.path; }), all.end());
 		refresh();
@@ -492,16 +560,70 @@ void BooksView::menu() {
 		             scroll = 0;
 		             if (!query.empty() && items.empty()) app::toast(tr("Ничего не найдено"));
 	             }});
-	m.push_back({sget("sort", "recent") == "recent" ? tr("Сортировать по названию") : tr("Сортировать: сначала недавние"), [this] {
-		             S["sort"] = sget("sort", "recent") == "recent" ? "name" : "recent";
-		             saveState();
-		             refresh();
+	m.push_back({std::string(tr("Сортировать: ")) + bookSortLabel(bookSort()) + " ›", [this] {
+		             std::vector<MenuView::Item> sm;
+		             for (const char* id : {"recent", "name", "author", "series"})
+			             sm.push_back({(bookSort() == id ? "•  " : "    ") + bookSortLabel(id), [this, id] {
+				                           S["bk_sort"] = id;
+				                           saveState();
+				                           refresh();
+				                           sel = 0;
+				                           scroll = 0;
+			                           }});
+		             app::push(new MenuView(this, tr("Сортировать"), sm));
+	             }});
+	m.push_back({std::string(tr("Показывать: ")) + bookFilterLabel(bookFilter()) + " ›", [this] {
+		             std::vector<std::string> ids = {"all", "reading", "want", "new", "done"};
+		             std::vector<std::string> series;
+		             for (auto& b : all)
+			             if (!b.series.empty() && std::find(series.begin(), series.end(), b.series) == series.end()) series.push_back(b.series);
+		             std::sort(series.begin(), series.end(), [](const std::string& a, const std::string& b) { return natLess(a, b); });
+		             for (auto& sn : series) ids.push_back("series:" + sn);
+		             std::vector<MenuView::Item> fm;
+		             for (auto& id : ids)
+			             fm.push_back({(bookFilter() == id ? "•  " : "    ") + bookFilterLabel(id), [this, id] {
+				                           S["bk_filter"] = id;
+				                           saveState();
+				                           refresh();
+				                           sel = 0;
+				                           scroll = 0;
+			                           }});
+		             app::push(new MenuView(this, tr("Показывать"), fm));
 	             }});
 	m.push_back({tr("Статистика чтения"), [] { app::push(new StatsView(1)); }});
 	m.push_back({tr("Проверить обновления"), [] { app::push(new UpdateView()); }});
 	m.push_back({tr("Загрузка по Wi-Fi"), [] { app::push(new UploadView()); }});
 	m.push_back({tr("Настройки"), [] { app::push(new SettingsView(SettingsView::CAT_BOOKS)); }});
 	if (b) {
+		m.push_back({copy.want ? tr("Убрать из «Хочу прочитать»") : tr("Хочу прочитать"), [this, copy] {
+			             if (!S["bshelf"].is_object()) S["bshelf"] = json::object();
+			             if (copy.want) S["bshelf"].erase(copy.path);
+			             else S["bshelf"][copy.path] = "want";
+			             saveState();
+			             refresh();
+			             selectPath(copy.path);
+			             app::toast(tr(copy.want ? "Убрано с полки «Хочу прочитать»" : "Добавлено на полку «Хочу прочитать»"));
+		             }});
+		if (!copy.done)
+			m.push_back({tr("Отметить прочитанным"), [this, copy] {
+				             if (!S["books"].is_object()) S["books"] = json::object();
+				             json& pr = S["books"][copy.path];
+				             if (!pr.is_object()) pr = {{"c", 0}, {"b", 0}, {"o", 0}, {"p", 0.0}, {"t", nowMs()}};
+				             pr["d"] = true;
+				             if (S["bshelf"].is_object()) S["bshelf"].erase(copy.path);
+				             saveState();
+				             refresh();
+				             selectPath(copy.path);
+				             app::toast(tr("Отмечено прочитанным"));
+			             }});
+		if (!copy.series.empty())
+			m.push_back({trf("Вся серия «%s»", copy.series.c_str()), [this, copy] {
+				             S["bk_filter"] = "series:" + copy.series;
+				             saveState();
+				             refresh();
+				             sel = 0;
+				             scroll = 0;
+			             }});
 		m.push_back({tr("Отметить непрочитанным"), [this, copy] {
 			             if (S.contains("books") && S["books"].is_object()) S["books"].erase(copy.path);
 			             saveState();
@@ -540,12 +662,124 @@ std::string sectionTitle(const BookDoc& d, int c, int block) {
 struct BookTheme {
 	Color bg, text, muted, link;
 };
-BookTheme bookTheme() {
+
+namespace {
+struct ThemeDef {
+	const char *id, *name, *bg, *text, *muted, *link;
+};
+const ThemeDef THEMES[] = {
+    {"paper", "бумага", "#f7f3ea", "#1f1d1a", "#8a8378", "#b83f28"},
+    {"white", "белый", "#ffffff", "#111111", "#8c8c8c", "#b83f28"},
+    {"cream", "кремовый", "#fbf0d9", "#2e2618", "#94866c", "#a8481c"},
+    {"sepia", "сепия", "#f1e4c8", "#3a2e22", "#8f7b60", "#9c4a1a"},
+    {"kraft", "крафт", "#e2cca3", "#33261a", "#7f6a4c", "#8a3b14"},
+    {"mint", "мятный", "#e3f0e4", "#1d2a20", "#748a79", "#2f7a4f"},
+    {"sky", "голубой", "#e3edf6", "#1a2633", "#71839a", "#2c62a0"},
+    {"lavender", "лавандовый", "#ece8f4", "#251f33", "#857d98", "#6b45a8"},
+    {"gray", "серый", "#2b2d31", "#d8d5ce", "#8b8f97", "#7cc7d6"},
+    {"slate", "грифель", "#1f2a36", "#c9d3dd", "#7d8a98", "#7fb6e8"},
+    {"forest", "лесной", "#16211b", "#bccdbd", "#6f8474", "#8fcf9c"},
+    {"darksepia", "тёмная сепия", "#2a2118", "#dac7a6", "#8d7a5f", "#e0a060"},
+    {"midnight", "полночь", "#0f1628", "#aab4c8", "#5d6880", "#8aa6e0"},
+    {"night", "ночь", "#0d0d0e", "#a9a59d", "#5e5b56", "#d48a6a"},
+    {"oled", "чёрный (OLED)", "#000000", "#8e8e8e", "#4a4a4a", "#c07a5a"},
+    {"custom", "свой цвет", "", "", "", ""},
+};
+constexpr int THEME_N = (int)(sizeof THEMES / sizeof THEMES[0]);
+
+Color hsl(float h, float s, float l) {
+	auto f = [&](float n) {
+		float k = std::fmod(n + h / 30.f, 12.f), a = s * std::min(l, 1 - l);
+		return (uint8_t)std::lround(255 * (l - a * std::max(-1.f, std::min({k - 3, 9 - k, 1.f}))));
+	};
+	return rgba(f(0), f(8), f(4));
+}
+Color mix(Color a, Color b, float t) {
+	return rgba((int)std::lround(a.r + (b.r - a.r) * t), (int)std::lround(a.g + (b.g - a.g) * t), (int)std::lround(a.b + (b.b - a.b) * t));
+}
+} // namespace
+
+} // namespace
+
+int bookThemeCount() { return THEME_N; }
+const char* bookThemeId(int i) { return THEMES[std::clamp(i, 0, THEME_N - 1)].id; }
+const char* bookThemeName(int i) { return THEMES[std::clamp(i, 0, THEME_N - 1)].name; }
+int bookThemeIndex() {
 	std::string t = sget("bk_theme", "paper");
-	if (t == "sepia") return {hex("#f1e4c8"), hex("#3a2e22"), hex("#8f7b60"), hex("#9c4a1a")};
-	if (t == "gray") return {hex("#2b2d31"), hex("#d8d5ce"), hex("#8b8f97"), hex("#7cc7d6")};
-	if (t == "night") return {hex("#0d0d0e"), hex("#a9a59d"), hex("#5e5b56"), hex("#d48a6a")};
-	return {hex("#f7f3ea"), hex("#1f1d1a"), hex("#8a8378"), hex("#b83f28")};
+	for (int i = 0; i < THEME_N; i++)
+		if (t == THEMES[i].id) return i;
+	return 0;
+}
+
+namespace {
+
+BookTheme bookTheme() {
+	const ThemeDef& d = THEMES[bookThemeIndex()];
+	if (std::string(d.id) == "custom") {
+		float hue = (float)std::clamp(dget("bk_hue", 0.11), 0.0, 1.0) * 360, lum = (float)std::clamp(dget("bk_lum", 0.9), 0.0, 1.0);
+		float sat = lum > 0.5f ? 0.35f + 0.25f * (1 - lum) : 0.25f;
+		Color bg = hsl(hue, sat, 0.04f + lum * 0.93f);
+		bool light = lum > 0.5f;
+		Color text = light ? hsl(hue, 0.25f, 0.12f) : hsl(hue, 0.12f, 0.78f);
+		return {bg, text, mix(bg, text, 0.5f), light ? hsl(std::fmod(hue + 180, 360.f), 0.6f, 0.35f) : hsl(std::fmod(hue + 180, 360.f), 0.5f, 0.7f)};
+	}
+	return {hex(d.bg), hex(d.text), hex(d.muted), hex(d.link)};
+}
+
+/** Paper grain: a tileable noise texture drawn faintly over the page colour. */
+static SDL_Texture* grainTexture() {
+	static SDL_Texture* tex = nullptr;
+	if (tex) return tex;
+	const int N = 256;
+	std::vector<uint32_t> px((size_t)N * N);
+	uint32_t seed = 12345;
+	auto rnd = [&] {
+		seed = seed * 1664525u + 1013904223u;
+		return (seed >> 8) & 0xFFFF;
+	};
+	std::vector<float> v((size_t)N * N);
+	for (auto& x : v) x = rnd() / 65535.f;
+	// soften the noise a little and add faint fibres
+	std::vector<float> w(v.size());
+	for (int y = 0; y < N; y++)
+		for (int x = 0; x < N; x++) {
+			float a = 0;
+			for (int dy = -1; dy <= 1; dy++)
+				for (int dx = -1; dx <= 1; dx++) a += v[(size_t)((y + dy + N) % N) * N + (x + dx + N) % N];
+			w[(size_t)y * N + x] = a / 9 * 0.6f + v[(size_t)y * N + x] * 0.4f;
+		}
+	for (int f = 0; f < 90; f++) {
+		float x = (float)(rnd() % N), y = (float)(rnd() % N), ang = rnd() / 65535.f * 6.2832f, len = 8 + rnd() % 24;
+		for (int k = 0; k < len; k++) {
+			int xx = ((int)(x + std::cos(ang) * k) % N + N) % N, yy = ((int)(y + std::sin(ang) * k) % N + N) % N;
+			w[(size_t)yy * N + xx] -= 0.25f;
+		}
+	}
+	for (size_t i = 0; i < px.size(); i++) {
+		float d = std::clamp(w[i] - 0.5f, -0.5f, 0.5f);
+		// dark grain where d < 0, light grain where d > 0 (ARGB)
+		uint8_t a = (uint8_t)std::lround(std::fabs(d) * 2 * 255);
+		px[i] = (uint32_t)a << 24 | (d < 0 ? 0x000000u : 0xFFFFFFu);
+	}
+	tex = SDL_CreateTexture(G.r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, N, N);
+	if (tex) {
+		SDL_UpdateTexture(tex, nullptr, px.data(), N * 4);
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+	}
+	return tex;
+}
+
+static void drawGrain(float W, float H, const BookTheme& th) {
+	if (!bget("bk_grain", false)) return;
+	SDL_Texture* g = grainTexture();
+	if (!g) return;
+	int lum = (th.bg.r * 3 + th.bg.g * 6 + th.bg.b) / 10;
+	SDL_SetTextureAlphaMod(g, lum > 128 ? 34 : 22);
+	for (float y = 0; y < H; y += 256)
+		for (float x = 0; x < W; x += 256) {
+			SDL_FRect d{x, y, 256, 256};
+			SDL_RenderCopyF(G.r, g, nullptr, &d);
+		}
 }
 
 TypeSettings bookSettings(float W, float H) {
@@ -622,7 +856,7 @@ BookReaderView::BookReaderView(const std::string& p) : path(p) {
 			    logLine("book loaded in " + std::to_string((int)(app::now() - t0)) + "ms: " + path + " (" + std::to_string(d->chapters.size()) + " chapters)");
 			    ready = true;
 			    chapter = std::clamp(chapter, 0, (int)d->chapters.size() - 1);
-			    meta()[path] = {{"t", d->title}, {"a", d->author}};
+			    meta()[path] = {{"t", d->title}, {"a", d->author}, {"s", d->series}, {"n", d->seriesNo}};
 			    startPagination(chapter);
 			    app::invalidate();
 		    });
@@ -632,6 +866,7 @@ BookReaderView::BookReaderView(const std::string& p) : path(p) {
 }
 
 BookReaderView::~BookReaderView() {
+	gAutoTurn = false;
 	*alive = false;
 	addStats(0, std::min(nowMs() - lastTurn, 120000.0), "bstats");
 	clearTextures();
@@ -759,8 +994,10 @@ void BookReaderView::turn(int dir) {
 	auto* pg = pagesOf(chapter);
 	if (!ready || !pg) return;
 	double now = nowMs();
+	wordsFor = -1;
 	if (dir > 0) addStats(1, std::min(now - lastTurn, 120000.0), "bstats");
 	lastTurn = now;
+	autoT0 = app::now();
 	hl.c = -1;
 	if (page + dir >= 0 && page + dir < (int)pg->size()) {
 		page += dir;
@@ -830,6 +1067,7 @@ void BookReaderView::goPct(double f) {
 }
 
 void BookReaderView::enter() {
+	autoT0 = app::now();
 	if (!ready) return;
 	if (currentKey() != settingsKey) startPagination(chapter);
 	clearTextures(); // theme or night mode may have changed
@@ -838,12 +1076,29 @@ void BookReaderView::enter() {
 
 void BookReaderView::update() {
 	if (animOn) app::invalidate();
+	if (!gAutoTurn || !ready || hud || app::top() != this || !pagesOf(chapter)) return;
+	double now = app::now(), every = std::clamp(iget("bk_auto_s", 20), 3, 600) * 1000.0;
+	if (autoT0 <= 0) autoT0 = now;
+	if (now - autoT0 >= every) {
+		auto* pg = pagesOf(chapter);
+		if (chapter == (int)doc->chapters.size() - 1 && pg && page >= (int)pg->size() - 1) {
+			gAutoTurn = false;
+			return app::toast(tr("Конец книги — автолистание выключено"));
+		}
+		turn(1);
+		autoT0 = now;
+	}
+	if (now - autoDrawn > 250) {
+		autoDrawn = now;
+		app::invalidate(); // the progress line at the bottom
+	}
 }
 
 void BookReaderView::renderPage(const Page& pg, float pw, float ph) {
 	BookTheme th = bookTheme();
 	SDL_SetRenderDrawColor(G.r, th.bg.r, th.bg.g, th.bg.b, 255);
 	SDL_RenderClear(G.r);
+	drawGrain(pw, ph, th);
 	for (auto& f : pg.frags) {
 		if (f.kind == Frag::Text) BF.draw(f.text, f.x, f.y, f.face, f.px, f.dim ? th.link : th.text);
 		else if (f.kind == Frag::Rule) G.fillRect(f.x, f.y, f.w, f.h, th.muted);
@@ -981,6 +1236,22 @@ void BookReaderView::draw(float W, float H) {
 	}
 	drawPage(chapter, page, swipeX, W, H);
 	drawMarks(swipeX, W, H);
+	if (picking && swipeX == 0) {
+		buildWords();
+		if (pick >= 0 && pick < (int)words.size()) {
+			const WordBox& b = words[pick];
+			BookTheme th = bookTheme();
+			G.fillRR(b.x - 3, b.y - 2, b.w + 6, b.h + 4, 5, rgba(th.link.r, th.link.g, th.link.b, 60));
+			G.strokeRR(b.x - 3, b.y - 2, b.w + 6, b.h + 4, 5, th.link, 2);
+		}
+		G.fillRR(W / 2 - 170, H - 44, 340, 30, 15, rgba(0, 0, 0, 170));
+		G.text(tr("A — перевод · B — готово · L/R — страница"), W / 2, H - 29, 14, rgba(255, 255, 255), Align::Center);
+	}
+	if (gAutoTurn && !hud) {
+		float f = (float)std::clamp((app::now() - autoT0) / (std::clamp(iget("bk_auto_s", 20), 3, 600) * 1000.0), 0.0, 1.0);
+		BookTheme th = bookTheme();
+		G.fillRect(0, H - 3, W * f, 3, rgba(th.link.r, th.link.g, th.link.b, 150));
+	}
 	// night mode, as in the comics reader
 	if (bget("night", false)) {
 		float w = std::clamp((float)dget("warmth", 0.5), 0.f, 1.f);
@@ -1036,10 +1307,11 @@ void BookReaderView::drawHud(float W, float H) {
 	G.text(G.fit(info, 16, W - 60 - lw - 20), 30, syy + 34, 16, t.text);
 	if (!left.empty()) G.text(G.fit(left, 15, lw + 1), W - 30, syy + 34, 15, t.muted, Align::Right);
 	// quick buttons
-	static const char* labels[] = {"Оглавление", "Закладка", "Меньше", "Больше", "Шрифт", "Фон", "Настройки"};
-	float qy = syy + 60, qw = (W - 40 - 6 * 8) / 7;
+	static const char* labels[] = {"Оглавление", "Закладка", "Меньше", "Больше", "Шрифт", "Фон", "Настройки", "Словарь"};
+	int nq = quickCount();
+	float qy = syy + 60, qw = (W - 40 - (nq - 1) * 8) / nq;
 	bool marked = bookmarkHere() >= 0;
-	for (int i = 0; i < 7; i++) {
+	for (int i = 0; i < nq; i++) {
 		float x = 20 + i * (qw + 8);
 		bool on = i == 1 && marked;
 		G.fillRR(x, qy, qw, BQ_H, 12, on ? t.accent : t.raised);
@@ -1067,6 +1339,13 @@ void BookReaderView::drawHud(float W, float H) {
 			G.text("A", cx, cy, 12, bt.text, Align::Center);
 			break;
 		}
+		case 7:
+			// an open book
+			G.line(cx, cy - 8, cx, cy + 9, 1.5f, col);
+			G.line(cx - 11, cy - 6, cx, cy - 8, 1.5f, col), G.line(cx + 11, cy - 6, cx, cy - 8, 1.5f, col);
+			G.line(cx - 11, cy + 7, cx, cy + 9, 1.5f, col), G.line(cx + 11, cy + 7, cx, cy + 9, 1.5f, col);
+			G.line(cx - 11, cy - 6, cx - 11, cy + 7, 1.5f, col), G.line(cx + 11, cy - 6, cx + 11, cy + 7, 1.5f, col);
+			break;
 		default:
 			for (int k = 0; k < 3; k++) {
 				G.line(cx - 9, cy - 6 + k * 6, cx + 9, cy - 6 + k * 6, 1.5f, col);
@@ -1084,6 +1363,18 @@ static void stepSetting(const char* key, int def, int d, int lo, int hi) {
 }
 
 void BookReaderView::key(Key k) {
+	autoT0 = app::now();
+	if (picking) {
+		if (k == Key::B || k == Key::Minus) picking = false;
+		else if (k == Key::A) lookUp(pick);
+		else if (k == Key::Up || k == Key::Down || k == Key::Left || k == Key::Right) movePick(k);
+		else if (k == Key::R || k == Key::L) {
+			turn(k == Key::R ? 1 : -1);
+			wordsFor = -1;
+			pick = 0;
+		}
+		return app::invalidate();
+	}
 	if (!error.empty()) {
 		if (k == Key::B || k == Key::A) app::pop();
 		return;
@@ -1101,16 +1392,22 @@ void BookReaderView::key(Key k) {
 				startPagination(chapter);
 				break;
 			case 5: {
-				static const char* th[] = {"paper", "sepia", "gray", "night"};
-				std::string cur = sget("bk_theme", "paper");
-				int idx = 0;
-				for (int q = 0; q < 4; q++)
-					if (cur == th[q]) idx = q;
-				S["bk_theme"] = th[(idx + 1) % 4];
+				// the custom colour is reached from the settings, not by cycling
+				int idx = (bookThemeIndex() + 1) % (bookThemeCount() - 1);
+				S["bk_theme"] = bookThemeId(idx);
+				app::toast(tr(bookThemeName(idx)));
 				saveState();
 				clearTextures();
 				break;
 			}
+			case 7:
+				hud = false, focus = -1;
+				picking = true;
+				wordsFor = -1;
+				buildWords();
+				pick = std::min(pick, std::max(0, (int)words.size() - 1));
+				app::toast(tr("Выберите слово: крестовина и A, или нажмите на слово"));
+				break;
 			default:
 				hud = false, focus = -1;
 				app::push(new QuickSettingsView(this, QuickSettingsView::BOOKS));
@@ -1124,7 +1421,7 @@ void BookReaderView::key(Key k) {
 		} else if (k == Key::Down) focus = focus < 0 ? 0 : focus;
 		else if (k == Key::Up) focus = -1;
 		else if (k == Key::Left || k == Key::Right) {
-			if (focus >= 0) focus = std::clamp(focus + (k == Key::Right ? 1 : -1), 0, 6);
+			if (focus >= 0) focus = std::clamp(focus + (k == Key::Right ? 1 : -1), 0, quickCount() - 1);
 			else turn(k == Key::Right ? 1 : -1);
 		} else if (k == Key::R) goPct(bookPct(chapter, page) + 0.05);
 		else if (k == Key::L) goPct(bookPct(chapter, page) - 0.05);
@@ -1149,6 +1446,16 @@ void BookReaderView::key(Key k) {
 }
 
 void BookReaderView::tap(float x, float y) {
+	autoT0 = app::now();
+	if (picking) {
+		int i = wordAt(x, y);
+		if (i >= 0) {
+			pick = i;
+			lookUp(i);
+		} else
+			picking = false;
+		return app::invalidate();
+	}
 	float W = app::width(), H = app::height();
 	if (!error.empty()) return app::pop();
 	if (!ready) return;
@@ -1164,10 +1471,11 @@ void BookReaderView::tap(float x, float y) {
 		}
 		float syy = py + 30;
 		if (y >= syy - 22 && y <= syy + 22) return goPct((x - 30) / (W - 60));
-		float qy = syy + 60, qw = (W - 40 - 6 * 8) / 7;
+		int nq = quickCount();
+		float qy = syy + 60, qw = (W - 40 - (nq - 1) * 8) / nq;
 		if (y >= qy && y <= qy + BQ_H) {
 			int i = (int)std::floor((x - 20) / (qw + 8));
-			if (i >= 0 && i < 7) {
+			if (i >= 0 && i < nq) {
 				focus = i;
 				key(Key::A);
 			}
@@ -1491,6 +1799,207 @@ void BookReaderView::startSearch(const std::string& q) {
 	    true);
 }
 
+
+// ---------- dictionary ----------
+
+int BookReaderView::quickCount() { return DICT.available() ? 8 : 7; }
+
+static bool wordChar(uint32_t cp) {
+	return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || (cp >= 0xC0 && cp <= 0x24F && cp != 0xD7 && cp != 0xF7) ||
+	       (cp >= 0x370 && cp <= 0x52F) || cp == 0x301 || cp == '\'' || cp == 0x2019;
+}
+
+/** Words of the current page with their places, for picking one. */
+void BookReaderView::buildWords() {
+	long long key = (long long)chapter * 100000 + page;
+	if (key == wordsFor) return;
+	wordsFor = key;
+	words.clear();
+	auto* pg = pagesOf(chapter);
+	if (!pg || page >= (int)pg->size()) return;
+	const auto& frags = (*pg)[page].frags;
+	for (size_t fi = 0; fi < frags.size(); fi++) {
+		const Frag& f = frags[fi];
+		if (f.kind != Frag::Text) continue;
+		float asc, desc;
+		BF.vmetrics(f.face, f.px, asc, desc);
+		// the last piece of a line ending in a hyphen right after a letter: the word goes on in the next line
+		bool lineEnd = true;
+		for (size_t k = fi + 1; k < frags.size(); k++)
+			if (frags[k].kind == Frag::Text) {
+				lineEnd = std::fabs(frags[k].y - f.y) > 1;
+				break;
+			}
+		bool broken = false;
+		if (lineEnd && f.text.size() >= 2 && f.text.back() == '-') {
+			size_t j = f.text.size() - 1;
+			while (j > 0 && ((unsigned char)f.text[j - 1] & 0xC0) == 0x80) j--;
+			size_t q = j - 1;
+			while (q > 0 && ((unsigned char)f.text[q] & 0xC0) == 0x80) q--;
+			size_t qq = q;
+			broken = wordChar(nextCodepoint(f.text, qq));
+		}
+		float pen = f.x, start = 0;
+		std::string cur;
+		size_t i = 0;
+		auto flush = [&]() {
+			// keep a word's inner hyphen ("кто-то") but not the ones around it
+			while (!cur.empty() && (cur.back() == '-' || cur.back() == '\'')) cur.pop_back();
+			if (!cur.empty()) words.push_back({start, f.y - asc, pen - start, asc - desc, cur});
+			cur.clear();
+		};
+		while (i < f.text.size()) {
+			size_t st = i;
+			uint32_t cp = nextCodepoint(f.text, i);
+			float a = BF.advance(f.face, cp, f.px);
+			bool inner = cp == '-' && !cur.empty() && i < f.text.size();
+			if (wordChar(cp) || inner) {
+				if (cur.empty()) start = pen;
+				cur.append(f.text, st, i - st);
+			} else
+				flush();
+			pen += a;
+		}
+		// a word broken at the end of the line: "сло-" + "во"
+		flush();
+		if (broken && !words.empty()) words.back().text += "\x01";
+	}
+	for (size_t k = 0; k + 1 < words.size(); k++)
+		if (!words[k].text.empty() && words[k].text.back() == '\x01') {
+			words[k].text.pop_back();
+			words[k].text += words[k + 1].text;
+		}
+	for (auto& w : words)
+		if (!w.text.empty() && w.text.back() == '\x01') w.text.pop_back();
+}
+
+int BookReaderView::wordAt(float x, float y) {
+	buildWords();
+	int best = -1;
+	float bd = 1e9f;
+	for (int i = 0; i < (int)words.size(); i++) {
+		const WordBox& b = words[i];
+		float dx = x < b.x ? b.x - x : x > b.x + b.w ? x - b.x - b.w : 0;
+		float dy = y < b.y ? b.y - y : y > b.y + b.h ? y - b.y - b.h : 0;
+		float d = dx + dy * 2;
+		if (d < bd) bd = d, best = i;
+	}
+	return bd <= 24 ? best : -1;
+}
+
+void BookReaderView::movePick(Key k) {
+	buildWords();
+	int n = (int)words.size();
+	if (!n) return;
+	pick = std::clamp(pick, 0, n - 1);
+	if (k == Key::Left) pick = std::max(0, pick - 1);
+	else if (k == Key::Right) pick = std::min(n - 1, pick + 1);
+	else {
+		// the word on the line above or below, nearest by its middle
+		const WordBox& c = words[pick];
+		float cx = c.x + c.w / 2;
+		int best = -1;
+		float bd = 1e9f, lineY = -1;
+		for (int i = 0; i < n; i++) {
+			const WordBox& b = words[i];
+			bool other = k == Key::Up ? b.y < c.y - 2 : b.y > c.y + 2;
+			if (!other) continue;
+			if (lineY < 0 || (k == Key::Up ? b.y > lineY + 2 : b.y < lineY - 2)) {
+				lineY = b.y;
+				bd = 1e9f;
+				best = -1;
+			}
+			if (std::fabs(b.y - lineY) > 2) continue;
+			float d = std::fabs(b.x + b.w / 2 - cx);
+			if (d < bd) bd = d, best = i;
+		}
+		if (best >= 0) pick = best;
+	}
+}
+
+void BookReaderView::lookUp(int i) {
+	buildWords();
+	if (i < 0 || i >= (int)words.size()) return;
+	if (!DICT.available()) {
+		picking = false;
+		return app::toast(tr("Словарей нет: положите словари StarDict в /switch/nincomx/dict или загрузите по Wi-Fi"));
+	}
+	app::push(new DictView(this, words[i].text));
+}
+
+void BookReaderView::longPress(float x, float y) {
+	if (!ready || hud) return;
+	int i = wordAt(x, y);
+	if (i < 0) return;
+	pick = i;
+	picking = true;
+	lookUp(i);
+}
+
+DictView::DictView(View* b, std::string w) : below(b), word(std::move(w)), alive(std::make_shared<bool>(true)) {
+	auto al = alive;
+	std::string q = word;
+	W.post(
+	    [this, al, q] {
+		    auto hits = std::make_shared<std::vector<DictHit>>(DICT.lookup(q));
+		    W.toMain([this, al, hits] {
+			    if (!*al) return;
+			    for (auto& h : *hits) parts.push_back({h.dict + " · " + h.word, h.text});
+			    done = true;
+			    app::invalidate();
+		    });
+	    },
+	    true);
+}
+
+void DictView::draw(float W, float H) {
+	below->draw(W, H);
+	const Theme& t = T();
+	G.fillRect(0, 0, W, H, rgba(0, 0, 0, 120));
+	float w = std::min(W - 32, 860.f), x = (W - w) / 2, h = std::clamp(contentH + 92, 150.f, std::min(H * 0.62f, 520.f)), y = H - h - 16;
+	G.fillRR(x, y, w, h, 16, t.card);
+	G.text(G.fit(word, 24, w - 220), x + 28, y + 34, 24, t.text);
+	G.text(tr("B — закрыть"), x + w - 24, y + 34, 13, t.muted, Align::Right);
+	float top = y + 64, viewH = h - 80;
+	G.clip(x, top, w, viewH);
+	float cy = top - scroll;
+	if (!done) G.text(tr("Ищу в словарях…"), x + 28, cy + 16, 18, t.muted);
+	else if (parts.empty()) {
+		G.text(tr("Не найдено ни в одном словаре"), x + 28, cy + 16, 18, t.muted);
+		G.text(G.fit(trf("Словари: %s", Dictionaries::DIR), 14, w - 56), x + 28, cy + 46, 14, t.muted);
+	}
+	for (auto& [head, text] : parts) {
+		G.text(G.fit(head, 15, w - 56), x + 28, cy + 12, 15, t.accent);
+		cy += 34;
+		std::vector<std::string> lines;
+		wrapText(text, 18, w - 56, lines);
+		for (auto& l : lines) {
+			if (cy > top - 30 && cy < top + viewH + 30) G.text(l, x + 28, cy + 10, 18, t.text);
+			cy += 27;
+		}
+		cy += 18;
+	}
+	G.unclip();
+	float ch = cy + scroll - top;
+	if (std::fabs(ch - contentH) > 1) {
+		contentH = ch;
+		app::invalidate();
+	}
+	maxScroll = std::max(0.f, cy + scroll - top - viewH);
+	scroll = std::clamp(scroll, 0.f, maxScroll);
+}
+
+void DictView::key(Key k) {
+	if (k == Key::Down) scroll = std::min(maxScroll, scroll + 81);
+	else if (k == Key::Up) scroll = std::max(0.f, scroll - 81);
+	else if (k == Key::R) scroll = std::min(maxScroll, scroll + 300);
+	else if (k == Key::L) scroll = std::max(0.f, scroll - 300);
+	else app::pop();
+	app::invalidate();
+}
+
+void DictView::drag(float, float dy, float, float) { scroll = std::clamp(scroll - dy, 0.f, maxScroll); }
+
 // ---------- contents, bookmarks and search ----------
 
 static constexpr float TOC_ROW = 54, BM_ROW = 76, TABS_H = 56;
@@ -1756,3 +2265,11 @@ void NoteView::key(Key k) {
 }
 
 void NoteView::drag(float, float dy, float, float) { scroll = std::clamp(scroll - dy, 0.f, maxScroll); }
+
+void forgetBook(const std::string& path) {
+	for (const char* k : {"books", "bookmeta", "bmarks", "bshelf", "btitle", "names"})
+		if (S.contains(k) && S[k].is_object()) S[k].erase(path);
+	if (sget("lastBook", "") == path) S.erase("lastBook");
+	dropBookCover(path);
+	saveState();
+}

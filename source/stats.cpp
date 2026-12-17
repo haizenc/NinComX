@@ -1,5 +1,6 @@
 #include "i18n.h"
 #include "views.h"
+#include "library.h"
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -89,10 +90,17 @@ void StatsView::draw(float W, float H) {
 		if (pages >= 10) cards.push_back({tr("Скорость"), trf("%d стр. в час", (int)std::lround(pages / std::max(1.0, st.value("ms", 0.0)) * 3600000.0))});
 		if (bm) cards.push_back({tr("Закладок"), std::to_string(bm)});
 	}
+	// the daily goal and the streak, for comics and books together
+	{
+		int goal = dailyGoal(), todayP = pagesOnDay(now), run = readingStreak(), best = bestStreak();
+		std::vector<std::pair<std::string, std::string>> head;
+		if (goal) head.push_back({tr("Цель на сегодня"), trf("%d из %d стр.", std::min(todayP, 99999), goal)});
+		head.push_back({tr("Дней подряд"), trf("%d · рекорд %d", run, best)});
+		cards.insert(cards.begin(), head.begin(), head.end());
+	}
 	bool wide = W >= 1000;
 	float pad = wide ? 32 : 24, gap = 16;
-	int cols = wide ? std::min(4, (int)cards.size()) : 2;
-	if (wide && cards.size() == 5) cols = 5;
+	int cols = wide ? 4 : 2;
 	float ch = 88;
 	float cw = (W - pad * 2 - gap * (cols - 1)) / cols, y = HEADER_H + ST_TABS + 16;
 	for (size_t i = 0; i < cards.size(); i++) {
@@ -100,6 +108,11 @@ void StatsView::draw(float W, float H) {
 		G.fillRR(x, cy, cw, ch, 14, t.card);
 		G.text(G.fit(cards[i].first, 14, cw - 32), x + 16, cy + 26, 14, t.muted);
 		G.text(G.fit(cards[i].second, 24, cw - 32), x + 16, cy + 60, 24, t.text);
+		if (i == 0 && dailyGoal()) {
+			float f = std::min(1.f, pagesOnDay(now) / (float)dailyGoal());
+			G.fillRR(x + 16, cy + ch - 12, cw - 32, 5, 2.5f, t.track);
+			if (f > 0) G.fillRR(x + 16, cy + ch - 12, (cw - 32) * f, 5, 2.5f, f >= 1 ? t.ok : t.accent);
+		}
 	}
 	y += std::ceil(cards.size() / (float)cols) * (ch + gap) + 8;
 	// pages per day, last 14 days

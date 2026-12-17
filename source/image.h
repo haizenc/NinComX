@@ -38,3 +38,6 @@ struct ImgFx {
 void applyFx(Img& im, const ImgFx& fx);
 /** Average colour of the left and right edges of a picture (for the background around it). */
 uint32_t edgeColor(const Img& im);
+
+/** Panels of a comic page in reading order (full-picture coordinates); empty when the page is not cut into panels. */
+std::vector<IRect> findPanels(const Img& im, bool rtl);

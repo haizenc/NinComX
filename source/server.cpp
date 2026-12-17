@@ -4,10 +4,14 @@
 #include "app.h"
 #include "server.h"
 #include "bookdoc.h"
+#include "dict.h"
+#include "arc.h"
+#include "zip.h"
 #include "library.h"
 #include "platform.h"
 #include "util.h"
 #include "worker.h"
+#include "views.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
@@ -17,6 +21,7 @@
 #include <netinet/in.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -32,6 +37,9 @@ input[type=text]{margin-top:8px}
 #drop.on{border-color:#ff6b4a;color:#f2f0ea}
 button{margin-top:12px;padding:12px 20px;border-radius:22px;border:0;background:#ff6b4a;color:#14110f;font-size:16px;font-weight:600}
 li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff8a80}.ok{color:#7fd69a}small{display:block;color:#a9adb8}.hint{color:#a9adb8;font-size:14px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #20232b}.row.sub{padding-left:18px}.nm{flex:1;min-width:0}.nm b{font-weight:600}.nm small{display:block}
+.acts{display:flex;gap:6px;flex-shrink:0}.b{margin:0;padding:6px 12px;border-radius:14px;border:0;background:#2f333d;color:#f2f0ea;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer}.b.del{background:#5a2a26}
+details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}h3 small{color:#a9adb8;font-weight:400}
 </style></head><body>
 <h1>Загрузка комиксов на Switch</h1>
 <label for="series">Серия</label>
@@ -39,16 +47,21 @@ li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff
 <label for="vol">Том (папка внутри серии)</label>
 <select id="vol"></select><input type="text" id="volNew" placeholder="Название нового тома" hidden>
 <div id="dest">Файлы будут сохранены на карту памяти в папку<br><b id="path"></b></div>
-<div id="drop">Перетащите сюда комиксы (CBZ, ZIP, CBR, RAR, 7Z) или книги (EPUB, FB2, TXT), либо целую папку<br><button id="pick" type="button">Выбрать файлы</button> <button id="pickDir" type="button">Выбрать папку</button></div>
+<div id="drop">Перетащите сюда комиксы (CBZ, ZIP, CBR, RAR, 7Z) или книги (EPUB, FB2, TXT), словари StarDict, либо целую папку<br><button id="pick" type="button">Выбрать файлы</button> <button id="pickDir" type="button">Выбрать папку</button></div>
 <p class="hint">Папка загружается вместе со структурой. Если серия выше не выбрана, папка станет серией, а её подпапки — томами. Если серия выбрана, папка станет томом в ней. Книги всегда сохраняются в папку books.</p>
-<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt,.ifo,.idx,.dict,.dz,.syn,.gz,.tgz,.bz2,.xz" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
 <ul id="list"></ul>
+<h2 style="margin-top:40px">На карте памяти</h2>
+<p class="hint">Всё, что уже лежит на Switch. Можно скачать файл обратно на компьютер, переименовать или удалить.</p>
+<div id="lib">Загрузка…</div>
+<script>const L={mb:'МБ',kb:'КБ',dl:'Скачать',ren:'Переименовать',del:'Удалить',books:'Книги',comics:'Комиксы',none:'Пусто',done:'прочитано',ch:'глав',read:'прочитано',askDel:'Удалить с карты памяти насовсем?',askRen:'Новое название',err:'Не удалось загрузить список'};</script>
+<script src="/lib.js"></script>
 <h2 style="margin-top:40px">Резервная копия</h2>
 <p class="hint">Прогресс чтения, закладки, статистика и настройки — всё, что хранится в state.json. Сохраните копию перед переустановкой или чтобы перенести прогресс на другую карту памяти.</p>
 <a href="/api/state" download><button type="button">Скачать копию</button></a> <button id="restore" type="button">Восстановить из файла</button>
 <input type="file" id="stf" accept=".json,application/json" hidden><p id="stmsg" class="hint"></p>
 <script>
-const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt)$/i;
+const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt|ifo|idx|dict|dz|syn|gz|tgz|bz2|tbz2|tbz|xz|txz)$/i,DC=/\.(ifo|idx|dict|dz|syn|gz|tgz|bz2|tbz2|tbz|xz|txz)$/i;
 function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
 function fillSeries(){const s=$('series');s.innerHTML='';opt(s,'','— прямо в библиотеку, без серии —');for(const x of tree)opt(s,'e:'+x.name,x.title);opt(s,'new','Новая серия…');fillVol()}
 function fillVol(){const v=$('vol'),sv=$('series').value;v.innerHTML='';opt(v,'','— без тома —');const x=tree.find(t=>'e:'+t.name===sv);if(x)for(const n of x.vols)opt(v,'e:'+n.name,n.title);if(sv)opt(v,'new','Новый том…');v.disabled=!sv;upd()}
@@ -59,8 +72,8 @@ fetch('/api/tree').then(r=>r.json()).then(a=>{tree=a;fillSeries()}).catch(()=>fi
 let queue=[],busy=false;
 function place(rel){const{s,v}=cur();if(!rel.length)return{s,v};if(s)return{s,v:rel.join(' - ')};return{s:rel[0],v:rel.slice(1).join(' - ')}}
 function add(list){list.sort((a,b)=>(a.rel.join('/')+'/'+a.f.name).localeCompare(b.rel.join('/')+'/'+b.f.name,undefined,{numeric:true}));
-for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|xml|json|opf|ncx|css)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — пропущен: нужен комикс или книга';$('list').appendChild(li)}continue}const bk=/\.(epub|fb2|txt)$|\.fb2\.zip$/i.test(f.name);const{s,v}=bk?{s:'',v:''}:place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='в очереди → '+(bk?'books':'comics'+(s?'/'+s:'')+(v?'/'+v:''));$('list').appendChild(li);queue.push({f,li,s,v})}run()}
-function run(){if(busy||!queue.length)return;busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
+for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|xml|json|opf|ncx|css)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — пропущен: нужен комикс или книга';$('list').appendChild(li)}continue}const bk=/\.(epub|fb2|txt)$|\.fb2\.zip$/i.test(f.name),dc=DC.test(f.name);const{s,v}=bk||dc?{s:'',v:''}:place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='в очереди → '+(dc?'словари':bk?'books':'comics'+(s?'/'+s:'')+(v?'/'+v:''));$('list').appendChild(li);queue.push({f,li,s,v})}run()}
+function run(){if(busy)return;if(!queue.length){if(window.loadLib)loadLib();return}busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
 x.open('PUT','/upload?series='+encodeURIComponent(s)+'&vol='+encodeURIComponent(v)+'&name='+encodeURIComponent(f.name));
 x.upload.onprogress=e=>{li.querySelector('progress').value=e.loaded/e.total};
 x.onload=()=>{const ok=x.status===200;li.className=ok?'ok':'err';li.firstChild.textContent=f.name+(ok?' — готово':' — ошибка');li.querySelector('small').textContent=ok?'сохранено: '+x.responseText:x.responseText;const p=li.querySelector('progress');if(p)p.remove();busy=false;run()};
@@ -88,6 +101,9 @@ input[type=text]{margin-top:8px}
 #drop.on{border-color:#ff6b4a;color:#f2f0ea}
 button{margin-top:12px;padding:12px 20px;border-radius:22px;border:0;background:#ff6b4a;color:#14110f;font-size:16px;font-weight:600}
 li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff8a80}.ok{color:#7fd69a}small{display:block;color:#a9adb8}.hint{color:#a9adb8;font-size:14px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #20232b}.row.sub{padding-left:18px}.nm{flex:1;min-width:0}.nm b{font-weight:600}.nm small{display:block}
+.acts{display:flex;gap:6px;flex-shrink:0}.b{margin:0;padding:6px 12px;border-radius:14px;border:0;background:#2f333d;color:#f2f0ea;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer}.b.del{background:#5a2a26}
+details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}h3 small{color:#a9adb8;font-weight:400}
 </style></head><body>
 <h1>Upload comics to Switch</h1>
 <label for="series">Series</label>
@@ -95,16 +111,21 @@ li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff
 <label for="vol">Volume (folder inside the series)</label>
 <select id="vol"></select><input type="text" id="volNew" placeholder="New volume name" hidden>
 <div id="dest">Files will be saved to the SD card in the folder<br><b id="path"></b></div>
-<div id="drop">Drop comics (CBZ, ZIP, CBR, RAR, 7Z) or books (EPUB, FB2, TXT) here, or a whole folder<br><button id="pick" type="button">Choose files</button> <button id="pickDir" type="button">Choose folder</button></div>
+<div id="drop">Drop comics (CBZ, ZIP, CBR, RAR, 7Z) or books (EPUB, FB2, TXT), StarDict dictionaries here, or a whole folder<br><button id="pick" type="button">Choose files</button> <button id="pickDir" type="button">Choose folder</button></div>
 <p class="hint">A folder is uploaded with its structure. If no series is selected above, the folder becomes a series and its subfolders become volumes. If a series is selected, the folder becomes a volume in it. Books always go to the books folder.</p>
-<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+<input type="file" id="files" multiple accept=".cbz,.zip,.cbr,.rar,.cb7,.7z,.epub,.fb2,.txt,.ifo,.idx,.dict,.dz,.syn,.gz,.tgz,.bz2,.xz" hidden><input type="file" id="dir" webkitdirectory multiple hidden>
 <ul id="list"></ul>
+<h2 style="margin-top:40px">On the memory card</h2>
+<p class="hint">Everything already on the Switch. Download a file back to the computer, rename it or delete it.</p>
+<div id="lib">Loading…</div>
+<script>const L={mb:'MB',kb:'KB',dl:'Download',ren:'Rename',del:'Delete',books:'Books',comics:'Comics',none:'Empty',done:'finished',ch:'chapters',read:'finished',askDel:'Delete from the memory card for good?',askRen:'New name',err:'Could not load the list'};</script>
+<script src="/lib.js"></script>
 <h2 style="margin-top:40px">Backup</h2>
 <p class="hint">Reading progress, bookmarks, statistics and settings: everything kept in state.json. Save a copy before reinstalling or to move your progress to another memory card.</p>
 <a href="/api/state" download><button type="button">Download backup</button></a> <button id="restore" type="button">Restore from file</button>
 <input type="file" id="stf" accept=".json,application/json" hidden><p id="stmsg" class="hint"></p>
 <script>
-const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt)$/i;
+const $=id=>document.getElementById(id);let tree=[];const OK=/\.(cbz|zip|cbr|rar|cb7|7z|epub|fb2|txt|ifo|idx|dict|dz|syn|gz|tgz|bz2|tbz2|tbz|xz|txz)$/i,DC=/\.(ifo|idx|dict|dz|syn|gz|tgz|bz2|tbz2|tbz|xz|txz)$/i;
 function opt(sel,v,t){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}
 function fillSeries(){const s=$('series');s.innerHTML='';opt(s,'','— straight into the library, no series —');for(const x of tree)opt(s,'e:'+x.name,x.title);opt(s,'new','New series…');fillVol()}
 function fillVol(){const v=$('vol'),sv=$('series').value;v.innerHTML='';opt(v,'','— no volume —');const x=tree.find(t=>'e:'+t.name===sv);if(x)for(const n of x.vols)opt(v,'e:'+n.name,n.title);if(sv)opt(v,'new','New volume…');v.disabled=!sv;upd()}
@@ -115,8 +136,8 @@ fetch('/api/tree').then(r=>r.json()).then(a=>{tree=a;fillSeries()}).catch(()=>fi
 let queue=[],busy=false;
 function place(rel){const{s,v}=cur();if(!rel.length)return{s,v};if(s)return{s,v:rel.join(' - ')};return{s:rel[0],v:rel.slice(1).join(' - ')}}
 function add(list){list.sort((a,b)=>(a.rel.join('/')+'/'+a.f.name).localeCompare(b.rel.join('/')+'/'+b.f.name,undefined,{numeric:true}));
-for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|xml|json|opf|ncx|css)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — skipped: not a comic or a book';$('list').appendChild(li)}continue}const bk=/\.(epub|fb2|txt)$|\.fb2\.zip$/i.test(f.name);const{s,v}=bk?{s:'',v:''}:place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='queued → '+(bk?'books':'comics'+(s?'/'+s:'')+(v?'/'+v:''));$('list').appendChild(li);queue.push({f,li,s,v})}run()}
-function run(){if(busy||!queue.length)return;busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
+for(const{f,rel}of list){if(!OK.test(f.name)){if(!/^\./.test(f.name)&&!/\.(jpe?g|png|webp|gif|xml|json|opf|ncx|css)$/i.test(f.name)){const li=document.createElement('li');li.className='err';li.textContent=f.name+' — skipped: not a comic or a book';$('list').appendChild(li)}continue}const bk=/\.(epub|fb2|txt)$|\.fb2\.zip$/i.test(f.name),dc=DC.test(f.name);const{s,v}=bk||dc?{s:'',v:''}:place(rel);const li=document.createElement('li');li.innerHTML='<span></span><small></small><progress max="1" value="0"></progress>';li.firstChild.textContent=f.name;li.querySelector('small').textContent='queued → '+(dc?'dictionaries':bk?'books':'comics'+(s?'/'+s:'')+(v?'/'+v:''));$('list').appendChild(li);queue.push({f,li,s,v})}run()}
+function run(){if(busy)return;if(!queue.length){if(window.loadLib)loadLib();return}busy=true;const {f,li,s,v}=queue.shift();const x=new XMLHttpRequest();
 x.open('PUT','/upload?series='+encodeURIComponent(s)+'&vol='+encodeURIComponent(v)+'&name='+encodeURIComponent(f.name));
 x.upload.onprogress=e=>{li.querySelector('progress').value=e.loaded/e.total};
 x.onload=()=>{const ok=x.status===200;li.className=ok?'ok':'err';li.firstChild.textContent=f.name+(ok?' — done':' — error');li.querySelector('small').textContent=ok?'saved: '+x.responseText:x.responseText;const p=li.querySelector('progress');if(p)p.remove();busy=false;run()};
@@ -131,6 +152,28 @@ d.ondrop=async e=>{e.preventDefault();d.className='';const out=[];const ents=[..
 $('restore').onclick=()=>$('stf').click();
 $('stf').onchange=async()=>{const f=$('stf').files[0];$('stf').value='';if(!f)return;if(!confirm('Replace the current progress, bookmarks and settings with "'+f.name+'"?'))return;$('stmsg').textContent='Restoring…';try{const r=await fetch('/api/state',{method:'PUT',body:f});$('stmsg').textContent=r.ok?'Done: progress and settings restored':'Error: '+await r.text()}catch(e){$('stmsg').textContent='Connection lost'}};
 </script></body></html>)HTML";
+
+static const char* LIB_JS = R"JS(
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mb=n=>n>=1048576?(n/1048576).toFixed(1)+' '+L.mb:Math.max(1,Math.round(n/1024))+' '+L.kb;
+const pct=x=>Math.round(x*100)+'%';
+function btns(p,file){return '<span class="acts">'+(file?'<a class="b" href="/api/download?path='+encodeURIComponent(p)+'" download>'+L.dl+'</a>':'')+'<button class="b" data-ren="'+esc(p)+'">'+L.ren+'</button><button class="b del" data-del="'+esc(p)+'">'+L.del+'</button></span>'}
+async function loadLib(){const box=document.getElementById('lib');try{const r=await fetch('/api/library');const d=await r.json();let h='';
+h+='<h3>'+L.books+' <small>'+d.books.length+'</small></h3>';
+if(!d.books.length)h+='<p class="hint">'+L.none+'</p>';
+for(const b of d.books)h+='<div class="row"><div class="nm"><b>'+esc(b.title)+'</b><small>'+esc(b.author||'')+(b.author?' · ':'')+mb(b.size)+(b.done?' · '+L.done:b.pct>0?' · '+pct(b.pct):'')+'</small></div>'+btns(b.path,true)+'</div>';
+h+='<h3>'+L.comics+' <small>'+d.comics.length+'</small></h3>';
+if(!d.comics.length)h+='<p class="hint">'+L.none+'</p>';
+for(const s of d.comics){const read=s.items.filter(i=>i.done).length;
+h+='<details><summary><div class="row"><div class="nm"><b>'+esc(s.title)+'</b><small>'+s.items.length+' '+L.ch+' · '+mb(s.size)+(read?' · '+L.read+' '+read:'')+'</small></div>'+btns(s.path,s.file)+'</div></summary>';
+if(!s.file)for(const i of s.items)h+='<div class="row sub"><div class="nm">'+esc(i.title)+'<small>'+mb(i.size)+(i.done?' · '+L.done:i.pct>0?' · '+pct(i.pct):'')+'</small></div>'+btns(i.path,i.file)+'</div>';
+h+='</details>'}
+box.innerHTML=h;
+box.querySelectorAll('[data-del]').forEach(e=>e.onclick=async ev=>{ev.preventDefault();const p=e.dataset.del;if(!confirm(L.askDel+'\n'+p.replace(/^sdmc:\//,'')))return;const r=await fetch('/api/delete?path='+encodeURIComponent(p),{method:'POST'});if(!r.ok)alert(await r.text());loadLib()});
+box.querySelectorAll('[data-ren]').forEach(e=>e.onclick=async ev=>{ev.preventDefault();const p=e.dataset.ren;const row=e.closest('.row');const cur=row.querySelector('b')?row.querySelector('b').textContent:row.querySelector('.nm').firstChild.textContent;const n=prompt(L.askRen,cur);if(!n||n===cur)return;const r=await fetch('/api/rename?path='+encodeURIComponent(p)+'&name='+encodeURIComponent(n),{method:'POST'});if(!r.ok)alert(await r.text());loadLib()});
+}catch(e){box.textContent=L.err}}
+loadLib();
+)JS";
 
 static bool sendAll(int c, const char* p, size_t n) {
 	while (n) {
@@ -264,6 +307,172 @@ std::string UploadServer::tree() {
 	return out + "]";
 }
 
+
+// ---------- the library on the memory card ----------
+
+static bool isDirPath(const std::string& p) {
+	struct stat st;
+	return stat(sdPath(p).c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/** Only files of the library may be touched from the page. */
+static bool libraryPath(const std::string& p) {
+	bool inside = (p.rfind("sdmc:/comics/", 0) == 0 && p.size() > 13) || (p.rfind("sdmc:/books/", 0) == 0 && p.size() > 12);
+	return inside && p.find("/../") == std::string::npos && p.find("/./") == std::string::npos && p.back() != '/' &&
+	       (p.size() < 3 || p.compare(p.size() - 3, 3, "/..") != 0) && p.find('\\') == std::string::npos;
+}
+
+static long long treeSize(const std::string& p, int depth = 0) {
+	if (!isDirPath(p)) return std::max(0LL, fileSize(p));
+	long long n = 0;
+	if (depth < 6)
+		for (auto& e : listNames(p)) n += treeSize(p + "/" + e, depth + 1);
+	return n;
+}
+
+std::string UploadServer::library() {
+	// the state is read on the main thread, the card here
+	auto snap = std::make_shared<json>();
+	onMain([snap] {
+		for (const char* k : {"names", "progress", "books", "bookmeta", "btitle"})
+			if (S.contains(k)) (*snap)[k] = S[k];
+	});
+	const json& st = *snap;
+	auto name = [&](const std::string& path, const std::string& fallback) {
+		if (st.contains("names") && st["names"].is_object() && st["names"].contains(path) && st["names"][path].is_string())
+			return st["names"][path].get<std::string>();
+		return fallback;
+	};
+	auto chapter = [&](const std::string& path, bool file) {
+		json it = {{"path", path}, {"title", name(path, file ? stripExt(baseName(path)) : baseName(path))}, {"size", treeSize(path)}, {"file", file}};
+		double pct = 0;
+		bool done = false;
+		if (st.contains("progress") && st["progress"].is_object() && st["progress"].contains(path) && st["progress"][path].is_object()) {
+			const json& pr = st["progress"][path];
+			int n = pr.value("n", 0), pg = pr.value("p", 0);
+			done = pr.value("d", false);
+			if (n > 0) pct = (pg + 1) / (double)n;
+		}
+		it["pct"] = pct;
+		it["done"] = done;
+		return it;
+	};
+	json comics = json::array();
+	for (auto& e : listNames("sdmc:/comics")) {
+		if (e.empty() || e[0] == '.') continue;
+		std::string p = "sdmc:/comics/" + e;
+		bool dir = isDirPath(p);
+		if (!dir && kindOf(e) != Kind::Zip) continue;
+		json s = {{"path", p}, {"title", name(p, dir ? e : stripExt(e))}, {"file", !dir}, {"items", json::array()}};
+		long long size = 0;
+		if (!dir) {
+			json c = chapter(p, true);
+			size = c["size"].get<long long>();
+			s["items"].push_back(c);
+		} else {
+			// chapters: archives and folders of pictures, also inside volume folders
+			std::vector<std::pair<std::string, int>> stack = {{p, 0}};
+			while (!stack.empty()) {
+				auto [dirPath, depth] = stack.back();
+				stack.pop_back();
+				bool pictures = false;
+				std::vector<std::string> subdirs;
+				for (auto& c : listNames(dirPath)) {
+					if (c.empty() || c[0] == '.') continue;
+					std::string cp = dirPath + "/" + c;
+					Kind k = kindOf(c);
+					if (k == Kind::Zip && !isDirPath(cp)) {
+						json ch = chapter(cp, true);
+						size += ch["size"].get<long long>();
+						s["items"].push_back(ch);
+					} else if (k == Kind::Img) pictures = true;
+					else if (depth < 3 && isDirPath(cp)) subdirs.push_back(cp);
+				}
+				if (pictures && dirPath != p) {
+					json ch = chapter(dirPath, false);
+					size += ch["size"].get<long long>();
+					s["items"].push_back(ch);
+				}
+				for (auto it = subdirs.rbegin(); it != subdirs.rend(); ++it) stack.push_back({*it, depth + 1});
+			}
+			if (s["items"].empty() && size == 0) size = treeSize(p);
+		}
+		s["size"] = size;
+		comics.push_back(s);
+	}
+	json books = json::array();
+	std::vector<std::pair<std::string, int>> stack = {{"sdmc:/books", 0}};
+	while (!stack.empty()) {
+		auto [dirPath, depth] = stack.back();
+		stack.pop_back();
+		for (auto& c : listNames(dirPath)) {
+			if (c.empty() || c[0] == '.') continue;
+			std::string cp = dirPath + "/" + c;
+			if (isBookFile(c) && !isDirPath(cp)) {
+				std::string title = stripExt(c), author;
+				if (st.contains("bookmeta") && st["bookmeta"].is_object() && st["bookmeta"].contains(cp) && st["bookmeta"][cp].is_object()) {
+					std::string t = st["bookmeta"][cp].value("t", "");
+					if (!t.empty()) title = t;
+					author = st["bookmeta"][cp].value("a", "");
+				}
+				if (st.contains("btitle") && st["btitle"].is_object() && st["btitle"].contains(cp) && st["btitle"][cp].is_string())
+					title = st["btitle"][cp].get<std::string>();
+				double pct = 0;
+				bool done = false;
+				if (st.contains("books") && st["books"].is_object() && st["books"].contains(cp) && st["books"][cp].is_object()) {
+					pct = st["books"][cp].value("p", 0.0);
+					done = st["books"][cp].value("d", false) || pct >= 0.995;
+				}
+				books.push_back({{"path", cp}, {"title", title}, {"author", author}, {"size", std::max(0LL, fileSize(cp))}, {"pct", pct}, {"done", done}});
+			} else if (depth < 3 && isDirPath(cp))
+				stack.push_back({cp, depth + 1});
+		}
+	}
+	return json({{"comics", comics}, {"books", books}}).dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+static std::string downloadName(const std::string& path) {
+	std::string b = baseName(path), a;
+	for (unsigned char ch : b) a += (ch < 0x20 || ch == '"' || ch == '\\') ? '_' : (char)ch;
+	return a;
+}
+
+static std::string pctEncode(const std::string& s) {
+	std::string o;
+	char h[4];
+	for (unsigned char ch : s)
+		if (isalnum(ch) || ch == '.' || ch == '-' || ch == '_') o += (char)ch;
+		else {
+			snprintf(h, sizeof h, "%%%02X", ch);
+			o += h;
+		}
+	return o;
+}
+
+void UploadServer::sendFile(int c, const std::string& path) {
+	FILE* f = fopen(sdPath(path).c_str(), "rb");
+	long long size = fileSize(path);
+	if (!f || size < 0) {
+		if (f) fclose(f);
+		return respond(c, 404, "text/plain", "not found");
+	}
+	std::string ascii = asciiName(baseName(path));
+	char head[1024];
+	snprintf(head, sizeof head,
+	         "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lld\r\nConnection: close\r\n"
+	         "Content-Disposition: attachment; filename=\"%s\"; filename*=UTF-8''%s\r\n\r\n",
+	         size, ascii.c_str(), pctEncode(downloadName(path)).c_str());
+	if (!sendAll(c, head, strlen(head))) {
+		fclose(f);
+		return;
+	}
+	std::vector<char> buf(256 * 1024);
+	size_t n;
+	while (!quit && (n = fread(buf.data(), 1, buf.size(), f)) > 0)
+		if (!sendAll(c, buf.data(), n)) break;
+	fclose(f);
+}
+
 void UploadServer::handle(int c) {
 	std::string req;
 	char buf[8192];
@@ -310,6 +519,47 @@ void UploadServer::handle(int c) {
 	}
 	if (method == "GET" && path == "/") return respond(c, 200, "text/html; charset=utf-8", langEn() ? PAGE_EN : PAGE);
 	if (method == "GET" && path == "/api/tree") return respond(c, 200, "application/json", tree());
+	if (method == "GET" && path == "/lib.js") return respond(c, 200, "application/javascript; charset=utf-8", LIB_JS);
+	if (method == "GET" && path == "/api/library") return respond(c, 200, "application/json", library());
+	if (method == "GET" && path == "/api/download") {
+		std::string p = q.count("path") ? q["path"] : "";
+		if (!libraryPath(p) || isDirPath(p)) return respond(c, 400, "text/plain", "bad path");
+		return sendFile(c, p);
+	}
+	if (method == "POST" && path == "/api/delete") {
+		std::string p = q.count("path") ? q["path"] : "";
+		if (!libraryPath(p) || !pathExists(p)) return respond(c, 400, "text/plain; charset=utf-8", tr("нельзя удалить"));
+		logLine("delete from the web page: " + p);
+		if (!removeTree(p) && pathExists(p)) return respond(c, 500, "text/plain; charset=utf-8", tr("не удалось удалить"));
+		bool book = p.rfind("sdmc:/books/", 0) == 0;
+		onMain([p, book] {
+			if (book) forgetBook(p);
+			else {
+				forgetTree(p);
+				for (const char* k : {"series", "fav", "tags"})
+					if (S.contains(k) && S[k].is_object()) S[k].erase(p);
+			}
+			libraryDirty = true;
+			saveState();
+		});
+		return respond(c, 200, "text/plain", "ok");
+	}
+	if (method == "POST" && path == "/api/rename") {
+		std::string p = q.count("path") ? q["path"] : "", n = q.count("name") ? q["name"] : "";
+		while (!n.empty() && isspace((unsigned char)n.back())) n.pop_back();
+		while (!n.empty() && isspace((unsigned char)n[0])) n.erase(0, 1);
+		if (!libraryPath(p) || n.empty() || n.size() > 200 || !validUtf8(n.data(), n.size())) return respond(c, 400, "text/plain; charset=utf-8", tr("нельзя переименовать"));
+		bool book = p.rfind("sdmc:/books/", 0) == 0;
+		onMain([p, n, book] {
+			const char* k = book ? "btitle" : "names";
+			if (!S[k].is_object()) S[k] = json::object();
+			S[k][p] = n;
+			libraryDirty = true;
+			saveState();
+		});
+		return respond(c, 200, "text/plain", "ok");
+	}
+
 	if (method == "GET" && path == "/api/state") {
 		auto out = std::make_shared<std::string>();
 		if (!onMain([out] { *out = S.dump(1, '\t', false, json::error_handler_t::replace); })) return respond(c, 500, "text/plain", "busy");
@@ -355,6 +605,57 @@ void UploadServer::handle(int c) {
 	respond(c, 404, "text/plain", "not found");
 }
 
+// ---------- dictionaries ----------
+
+static bool isDictArchive(const std::string& name) {
+	std::string l = lowerAscii(name);
+	for (const char* e : {".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz"}) {
+		size_t n = strlen(e);
+		if (l.size() > n && l.compare(l.size() - n, n, e) == 0) return true;
+	}
+	return false;
+}
+
+static bool zipHasDictionary(const std::string& path) {
+	std::vector<ZipEntry> z;
+	std::string err;
+	if (lowerAscii(path).find(".zip") == std::string::npos || !readZipIndex(path, z, err)) return false;
+	for (auto& e : z)
+		if (lowerAscii(e.name).size() > 4 && lowerAscii(e.name).compare(e.name.size() - 4, 4, ".ifo") == 0) return true;
+	return false;
+}
+
+/** Writes the dictionary files of an archive into the dictionary folder; returns how many. */
+static int extractDictionary(const std::string& path) {
+	std::string dir = Dictionaries::DIR;
+	mkdirs(dir);
+	int n = 0;
+	auto save = [&](const std::string& inner, const std::vector<uint8_t>& data) {
+		std::string b = asciiName(cleanName(baseName(inner)));
+		if (b.empty() || !isDictFile(b)) return;
+		if (writeAll(dir + "/" + b, data.data(), data.size())) n++;
+	};
+	std::string err;
+	std::vector<ZipEntry> z;
+	if (lowerAscii(path).find(".zip") != std::string::npos && readZipIndex(path, z, err)) {
+		for (auto& e : z)
+			if (isDictFile(baseName(e.name))) {
+				std::vector<uint8_t> d;
+				if (readZipEntry(path, e, d, err)) save(e.name, d);
+			}
+		return n;
+	}
+	ArcReader ar;
+	std::vector<std::string> names;
+	if (!ar.open(path, names, err)) return 0;
+	for (int i = 0; i < (int)names.size(); i++)
+		if (isDictFile(baseName(names[i]))) {
+			std::vector<uint8_t> d;
+			if (ar.read(i, d, err)) save(names[i], d);
+		}
+	return n;
+}
+
 bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, long long len, std::string& body, std::string& resp) {
 	auto get = [&](const char* k) {
 		auto it = q.find(k);
@@ -364,7 +665,9 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 	std::string origVol = origSeries.empty() ? "" : cleanName(get("vol"));
 	std::string name = asciiName(origName), series = asciiName(origSeries), vol = series.empty() ? "" : asciiName(origVol);
 	bool book = isBookFile(name);
-	if (name.empty() || (kindOf(name) != Kind::Zip && !book)) {
+	bool dictFile = isDictFile(name), dictArc = isDictArchive(name);
+	if (dictFile || dictArc) book = false;
+	if (name.empty() || (kindOf(name) != Kind::Zip && !book && !dictFile && !dictArc)) {
 		resp = tr("нужен комикс (.cbz, .zip, .cbr, .rar, .7z) или книга (.epub, .fb2, .txt)");
 		return false;
 	}
@@ -372,7 +675,9 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 		resp = tr("пустой файл");
 		return false;
 	}
-	std::string rel = book ? std::string("books") : "comics" + (series.empty() ? "" : "/" + series) + (vol.empty() ? "" : "/" + vol);
+	std::string rel = dictFile || dictArc ? std::string("switch/nincomx/dict")
+	                  : book             ? std::string("books")
+	                                     : "comics" + (series.empty() ? "" : "/" + series) + (vol.empty() ? "" : "/" + vol);
 	std::string dir = "sdmc:/" + rel, dest = dir + "/" + name, tmp = dest + ".part";
 	size_t slot;
 	{
@@ -432,6 +737,23 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 	remove(sdPath(dest).c_str());
 	if (rename(sdPath(tmp).c_str(), sdPath(dest).c_str()) != 0) return fail(tr("не удалось переименовать файл"));
 	if (fileSize(dest) != len) return fail(tr("файл не появился на карте памяти"));
+	// a dictionary: single files are ready; an archive is unpacked into the dictionary folder
+	if (dictArc || (kindOf(name) == Kind::Zip && zipHasDictionary(dest))) {
+		int n = extractDictionary(dest);
+		remove(sdPath(dest).c_str());
+		if (n <= 0) return fail(tr("в архиве нет словаря StarDict (.ifo, .idx, .dict)"));
+		W.toMain([] { DICT.changed(); });
+		setItem(got, Item::Done);
+		logLine("dictionary unpacked: " + name + " (" + std::to_string(n) + " files)");
+		resp = trf("словарь сохранён в switch/nincomx/dict (файлов: %d)", n);
+		return true;
+	}
+	if (dictFile) {
+		W.toMain([] { DICT.changed(); });
+		setItem(got, Item::Done);
+		resp = rel + "/" + name;
+		return true;
+	}
 	std::vector<std::pair<std::string, std::string>> nm;
 	if (origName != name) nm.push_back({dest, stripExt(origName)});
 	if (!book && !series.empty() && origSeries != series) nm.push_back({"sdmc:/comics/" + series, origSeries});

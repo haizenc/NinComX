@@ -24,7 +24,7 @@ bool runningFlag = true;
 // input state
 uint64_t prevHeld = 0;
 double nextRepeat[16] = {0};
-bool tActive = false, tMoved = false, pinching = false;
+bool tActive = false, tMoved = false, pinching = false, tLong = false;
 float tsx = 0, tsy = 0, tlx = 0, tly = 0, pinchD = 0;
 double tStartT = 0;
 size_t prevTouches = 0;
@@ -220,11 +220,17 @@ static void handleTouch(const RawInput& in, double t) {
 		} else if (!tActive) {
 			tActive = true;
 			tMoved = false;
+			tLong = false;
 			tsx = tlx = x;
 			tsy = tly = y;
 			tStartT = t;
 		} else {
 			if (!tMoved && std::hypot(x - tsx, y - tsy) >= 14) tMoved = true;
+			if (!tMoved && !tLong && t - tStartT >= 500 && v) {
+				tLong = true;
+				v->longPress(tsx, tsy);
+				dirty = true;
+			}
 			if (tMoved && (x != tlx || y != tly)) {
 				if (v) v->drag(x - tlx, y - tly, x, y);
 				tlx = x;
@@ -237,7 +243,7 @@ static void handleTouch(const RawInput& in, double t) {
 		else if (tActive && v) {
 			if (!fatal.empty()) fatal.clear();
 			else if (tMoved) v->dragEnd(tlx - tsx, tly - tsy);
-			else if (t - tStartT < 600) v->tap(tsx, tsy);
+			else if (!tLong && t - tStartT < 600) v->tap(tsx, tsy);
 		}
 		tActive = false;
 		dirty = true;

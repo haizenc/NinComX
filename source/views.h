@@ -103,6 +103,8 @@ private:
 		int fxv = -1;    // picture settings the texture was made with
 		uint32_t bg = 0; // colour of the page edges
 		std::string error;
+		std::vector<IRect> panels; // in reading order, full-picture coordinates
+		bool panelsDone = false, panelsBusy = false;
 	};
 	struct Rest {
 		float x, y, w, h;
@@ -119,6 +121,8 @@ private:
 	bool hud = false, scrubbing = false, dragging = false, atBottom = false;
 	enum { None, Swipe, Pan } swipeMode = None;
 	double labelUntil = 0, moving = 0, lastTap = 0, endAsked = 0, swipeT0 = 0, lastTurn = 0;
+	double autoT0 = 0, autoLast = 0, autoDrawn = 0;
+	void autoStep();
 	struct Anim {
 		float from, to;
 		double start, dur;
@@ -148,6 +152,23 @@ private:
 
 	SeriesOpt opt() const { return seriesOpt(*s); }
 	bool strip() const { return opt().fit == "strip"; }
+	/** Two pages side by side: on in the settings, page mode, landscape, not zoomed. */
+	bool dualOn() const;
+	/** Pages k and k + 1 can be shown together. */
+	bool pairAt(int k) const;
+	/** The page to show after a turn by dir (by two pages when a pair is on the screen). */
+	int stepFrom(int dir) const;
+	// panel by panel
+	bool panelMode = false;
+	int panel = -1, wantPanel = -1; // wantPanel: 0 = first, -2 = last, once the panels are known
+	struct {
+		bool on = false;
+		float z0, x0, y0, z1, x1, y1;
+		double t0;
+	} pan;
+	void ensurePanels(int i);
+	bool goPanel(int k);
+	const std::vector<IRect>* panelsNow() const;
 	int pages() const { return ob ? (int)ob->pages.size() : 0; }
 	void load(int i, bool high);
 	void preload();
@@ -202,7 +223,7 @@ private:
 	View* below;
 	std::string title;
 	std::vector<Item> items;
-	int sel = 0;
+	int sel = 0, first = 0, visible = 0;
 	void box(float W, float H, float& x, float& y, float& w, float& h);
 	void run(int i);
 };
@@ -259,6 +280,8 @@ private:
 	View* below;
 	int kind, sel = 0;
 	std::vector<std::pair<int, int>> rows; // (category, row) in the settings
+	std::vector<int> shown;                // rows shown now
+	void refresh();
 	struct Geo {
 		float y0, rowH, colW;
 		int cols, perCol;
@@ -329,7 +352,9 @@ void libraryHeader(float W, int active);
 int libraryTabAt(float x, float y, float W);
 
 struct BookItem {
-	std::string path, title, author;
+	std::string path, title, author, series;
+	double seriesNo = 0;
+	bool want = false; // on the "want to read" shelf
 	double t = 0;   // last read
 	double pct = 0; // progress 0..1
 	bool done = false;
@@ -388,6 +413,7 @@ public:
 	const std::string& bookPath() const { return path; }
 	/** Adds a bookmark on the current page, or removes the one that is there. */
 	void toggleBookmark();
+	void longPress(float x, float y) override;
 
 	struct SearchHit {
 		int c, b, o, len;
@@ -437,6 +463,21 @@ private:
 	struct {
 		int c = -1, b = 0, o = 0, len = 0;
 	} hl;
+	double autoT0 = 0, autoDrawn = 0;
+	// words of the page for the dictionary
+	struct WordBox {
+		float x, y, w, h;
+		std::string text;
+	};
+	std::vector<WordBox> words;
+	long long wordsFor = -1;
+	bool picking = false;
+	int pick = 0;
+	void buildWords();
+	int wordAt(float x, float y);
+	void lookUp(int i);
+	void movePick(Key k);
+	int quickCount();
 	int bookmarkHere();
 	std::string pageSnippet();
 	void drawMarks(float x, float W, float H);
@@ -480,6 +521,25 @@ private:
 	void askSearch();
 };
 
+/** Dictionary articles for a word, over the page. */
+class DictView : public View {
+public:
+	DictView(View* below, std::string word);
+	~DictView() override { *alive = false; }
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float, float) override { app::pop(); }
+	void drag(float dx, float dy, float x, float y) override;
+
+private:
+	View* below;
+	std::string word;
+	std::shared_ptr<bool> alive;
+	bool done = false;
+	std::vector<std::pair<std::string, std::string>> parts; // (dictionary · headword, text)
+	float scroll = 0, maxScroll = 0, contentH = 60;
+};
+
 class NoteView : public View {
 public:
 	NoteView(View* below, std::string text) : below(below), text(std::move(text)) {}
@@ -496,3 +556,15 @@ private:
 
 /** Switches the book font to the next (d=1) or previous (d=-1) family. */
 void nextBookFont(int d);
+
+/** Page colours of the book reader. */
+int bookThemeCount();
+const char* bookThemeId(int i);
+const char* bookThemeName(int i);
+int bookThemeIndex();
+
+/** Auto page turn, on until the reader is closed. */
+extern bool gAutoTurn;
+
+/** Removes everything the app remembers about a book (after the file is deleted). */
+void forgetBook(const std::string& path);

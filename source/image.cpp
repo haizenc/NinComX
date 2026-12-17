@@ -234,3 +234,116 @@ uint32_t edgeColor(const Img& im) {
 	if (!n) return 0;
 	return (uint32_t)(r / n) << 16 | (uint32_t)(g / n) << 8 | (uint32_t)(b / n);
 }
+
+// ---------- panels ----------
+
+namespace {
+struct PanelFinder {
+	int w = 0, h = 0;
+	std::vector<uint32_t> sum; // integral image of "ink" pixels, (w+1) x (h+1)
+	bool rtl = false;
+	int minGapX = 2, minGapY = 2;
+	std::vector<IRect> out;
+
+	int ink(int x0, int y0, int x1, int y1) const { // [x0,x1) x [y0,y1)
+		auto at = [&](int x, int y) { return sum[(size_t)y * (w + 1) + x]; };
+		return (int)(at(x1, y1) - at(x0, y1) - at(x1, y0) + at(x0, y0));
+	}
+	bool emptyRow(const IRect& r, int y) const { return ink(r.x, y, r.x + r.w, y + 1) <= std::max(1, r.w / 120); }
+	bool emptyCol(const IRect& r, int x) const { return ink(x, r.y, x + 1, r.y + r.h) <= std::max(1, r.h / 120); }
+
+	IRect trim(IRect r) const {
+		while (r.h > 0 && emptyRow(r, r.y)) r.y++, r.h--;
+		while (r.h > 0 && emptyRow(r, r.y + r.h - 1)) r.h--;
+		while (r.w > 0 && emptyCol(r, r.x)) r.x++, r.w--;
+		while (r.w > 0 && emptyCol(r, r.x + r.w - 1)) r.w--;
+		return r;
+	}
+
+	void cut(IRect r, int depth) {
+		r = trim(r);
+		if (r.w < 8 || r.h < 8) return;
+		if (depth > 8) return out.push_back(r);
+		// rows across the whole part with no ink: horizontal gutters
+		std::vector<IRect> parts;
+		int start = r.y, y = r.y;
+		while (y < r.y + r.h) {
+			if (emptyRow(r, y)) {
+				int g = y;
+				while (g < r.y + r.h && emptyRow(r, g)) g++;
+				if (g - y >= minGapY) {
+					if (y > start) parts.push_back({r.x, start, r.w, y - start});
+					start = g;
+				}
+				y = g;
+			} else
+				y++;
+		}
+		if (!parts.empty()) {
+			if (r.y + r.h > start) parts.push_back({r.x, start, r.w, r.y + r.h - start});
+			for (auto& p : parts) cut(p, depth + 1);
+			return;
+		}
+		int sx = r.x, x = r.x;
+		while (x < r.x + r.w) {
+			if (emptyCol(r, x)) {
+				int g = x;
+				while (g < r.x + r.w && emptyCol(r, g)) g++;
+				if (g - x >= minGapX) {
+					if (x > sx) parts.push_back({sx, r.y, x - sx, r.h});
+					sx = g;
+				}
+				x = g;
+			} else
+				x++;
+		}
+		if (!parts.empty()) {
+			if (r.x + r.w > sx) parts.push_back({sx, r.y, r.x + r.w - sx, r.h});
+			if (rtl) std::reverse(parts.begin(), parts.end());
+			for (auto& p : parts) cut(p, depth + 1);
+			return;
+		}
+		out.push_back(r);
+	}
+};
+} // namespace
+
+std::vector<IRect> findPanels(const Img& im, bool rtl) {
+	if (im.empty()) return {};
+	PanelFinder f;
+	f.rtl = rtl;
+	float k = std::min(1.f, 700.f / std::max(im.w, im.h));
+	f.w = std::max(1, (int)(im.w * k));
+	f.h = std::max(1, (int)(im.h * k));
+	std::vector<uint8_t> g((size_t)f.w * f.h);
+	for (int y = 0; y < f.h; y++)
+		for (int x = 0; x < f.w; x++) {
+			int sx = std::min(im.w - 1, (int)((x + 0.5f) / k)), sy = std::min(im.h - 1, (int)((y + 0.5f) / k));
+			const uint8_t* p = &im.px[((size_t)sy * im.w + sx) * 4];
+			g[(size_t)y * f.w + x] = (uint8_t)((p[0] * 3 + p[1] * 6 + p[2]) / 10);
+		}
+	// the gutter colour: what most of the page border is
+	std::vector<int> hist(256, 0);
+	for (int x = 0; x < f.w; x++) hist[g[x]]++, hist[g[(size_t)(f.h - 1) * f.w + x]]++;
+	for (int y = 0; y < f.h; y++) hist[g[(size_t)y * f.w]]++, hist[g[(size_t)y * f.w + f.w - 1]]++;
+	int bg = (int)(std::max_element(hist.begin(), hist.end()) - hist.begin());
+	f.sum.assign((size_t)(f.w + 1) * (f.h + 1), 0);
+	for (int y = 0; y < f.h; y++) {
+		uint32_t row = 0;
+		for (int x = 0; x < f.w; x++) {
+			row += std::abs((int)g[(size_t)y * f.w + x] - bg) > 40 ? 1 : 0;
+			f.sum[(size_t)(y + 1) * (f.w + 1) + x + 1] = f.sum[(size_t)y * (f.w + 1) + x + 1] + row;
+		}
+	}
+	f.minGapX = std::max(2, f.w / 150);
+	f.minGapY = std::max(2, f.h / 150);
+	f.cut({0, 0, f.w, f.h}, 0);
+	// small bits (page numbers, stray marks) are not panels
+	std::vector<IRect> res;
+	double page = (double)f.w * f.h;
+	for (auto& r : f.out)
+		if ((double)r.w * r.h >= page * 0.015 && r.w >= f.w * 0.08 && r.h >= f.h * 0.05)
+			res.push_back({(int)(r.x / k), (int)(r.y / k), std::min(im.w, (int)std::ceil(r.w / k)), std::min(im.h, (int)std::ceil(r.h / k))});
+	if (res.size() < 2) return {};
+	return res;
+}

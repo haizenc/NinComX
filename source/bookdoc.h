@@ -52,6 +52,8 @@ struct Link {
 class BookDoc {
 public:
 	std::string path, title, author, lang, coverRef;
+	std::string series; // the series the book belongs to, if the file says so
+	double seriesNo = 0;
 	std::vector<Chapter> chapters;
 	std::vector<TocItem> toc;
 	std::vector<Link> links;
@@ -80,7 +82,8 @@ private:
 
 /** Title, author and cover only (for the library). */
 struct BookMeta {
-	std::string title, author;
+	std::string title, author, series;
+	double seriesNo = 0;
 	std::vector<uint8_t> cover;
 };
 bool loadBookMeta(const std::string& path, BookMeta& out, bool wantCover);

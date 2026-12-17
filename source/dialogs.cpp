@@ -6,9 +6,16 @@
 
 void MenuView::box(float W, float H, float& x, float& y, float& w, float& h) {
 	w = std::min(W - 48, 520.f);
-	h = 76 + items.size() * 56 + 16;
+	// long menus scroll: as many rows as fit on the screen
+	int fit = std::max(3, (int)((H - 40 - 76 - 16) / 56));
+	int rows = std::min((int)items.size(), fit);
+	h = 76 + rows * 56 + 16;
 	x = (W - w) / 2;
 	y = (H - h) / 2;
+	if (sel < first) first = sel;
+	if (sel >= first + rows) first = sel - rows + 1;
+	first = std::clamp(first, 0, std::max(0, (int)items.size() - rows));
+	visible = rows;
 }
 
 void MenuView::draw(float W, float H) {
@@ -19,12 +26,15 @@ void MenuView::draw(float W, float H) {
 	box(W, H, x, y, w, h);
 	G.fillRR(x, y, w, h, 16, t.card);
 	G.text(G.fit(title, 22, w - 48), x + 24, y + 40, 22, t.text);
-	for (size_t i = 0; i < items.size(); i++) {
-		float iy = y + 76 + i * 56;
-		bool on = (int)i == sel;
+	for (int i = first; i < (int)items.size() && i < first + visible; i++) {
+		float iy = y + 76 + (i - first) * 56;
+		bool on = i == sel;
 		if (on) G.fillRR(x + 12, iy, w - 24, 50, 12, t.accent);
 		G.text(G.fit(items[i].first, 18, w - 64), x + 32, iy + 25, 18, on ? t.on : t.text);
 	}
+	float ax = x + w - 28;
+	if (first > 0) G.fan({{ax - 7, y + 70}, {ax + 7, y + 70}, {ax, y + 62}}, ax, y + 67, t.muted);
+	if (first + visible < (int)items.size()) G.fan({{ax - 7, y + h - 14}, {ax + 7, y + h - 14}, {ax, y + h - 6}}, ax, y + h - 11, t.muted);
 }
 
 void MenuView::run(int i) {
@@ -45,8 +55,8 @@ void MenuView::tap(float tx, float ty) {
 	float x, y, w, h;
 	box(app::width(), app::height(), x, y, w, h);
 	if (tx < x || tx > x + w || ty < y || ty > y + h) return app::pop();
-	int i = (int)((ty - y - 76) / 56);
-	if (ty >= y + 76 && i >= 0 && i < (int)items.size()) run(i);
+	int i = first + (int)((ty - y - 76) / 56);
+	if (ty >= y + 76 && i >= first && i < (int)items.size() && i < first + visible) run(i);
 }
 
 // ---------- confirm ----------

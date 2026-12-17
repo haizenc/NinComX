@@ -15,7 +15,7 @@
 #include <fstream>
 #include <sstream>
 
-static const char* VERSION = "0.11.1";
+static const char* VERSION = "0.12.0";
 const char* appVersion() {
 #ifndef __SWITCH__
 	if (const char* v = getenv("NCX_VER")) return v;

@@ -1,4 +1,5 @@
 #pragma once
+#include <ctime>
 #include "json.hpp"
 #include "arc.h"
 #include "zip.h"
@@ -117,3 +118,8 @@ Probe probeSeries(const std::string& path, bool single);
 void applyProbe(Series& s, const Probe& p);
 /** Reading statistics: pages read and time spent. */
 void addStats(int pages, double ms, const char* key = "stats");
+/** Pages read on the day of t (comics and books), the daily goal (0 = none), days in a row with reading. */
+int pagesOnDay(time_t t);
+int dailyGoal();
+int readingStreak();
+int bestStreak();
