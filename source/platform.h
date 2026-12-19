@@ -66,3 +66,11 @@ std::string localIp();
 /** PC tests: the text the next keyboard call returns (nullptr = cancel). */
 void pcSetKeyboard(const char* s);
 #endif
+
+/** Short vibration patterns of the controllers (HD rumble), for page turns. */
+int rumblePatternCount();
+const char* rumblePatternName(int i);
+/** Plays pattern i at strength 0..1 (returns at once; the steps run frame by frame). */
+void rumblePlay(int i, float strength);
+/** The page-turn vibration chosen in the settings (nothing when it is off). */
+void pageRumble();

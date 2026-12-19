@@ -15,7 +15,7 @@
 #include <fstream>
 #include <sstream>
 
-static const char* VERSION = "0.12.0";
+static const char* VERSION = "0.13.0";
 const char* appVersion() {
 #ifndef __SWITCH__
 	if (const char* v = getenv("NCX_VER")) return v;
@@ -177,8 +177,10 @@ int main(int argc, char** argv) {
 	app::init(r, 1280, 720);
 	W.start();
 	BF.init();
-	if (sget("tab", "comics") == "books") app::push(new BooksView());
-	else app::push(new HomeView());
+	std::string tab = sget("tab", "home");
+	if (tab == "books") app::push(new BooksView());
+	else if (tab == "comics") app::push(new HomeView());
+	else app::push(new StartView());
 #ifdef __SWITCH__
 	while (app::running()) {
 		SDL_Event e;

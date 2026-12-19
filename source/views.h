@@ -169,6 +169,7 @@ private:
 	void ensurePanels(int i);
 	bool goPanel(int k);
 	const std::vector<IRect>* panelsNow() const;
+	void savePicture();
 	int pages() const { return ob ? (int)ob->pages.size() : 0; }
 	void load(int i, bool high);
 	void preload();
@@ -253,10 +254,12 @@ public:
 	void draw(float W, float H) override;
 	void key(Key k) override;
 	void tap(float x, float y) override;
+	void drag(float dx, float dy, float x, float y) override;
 	static constexpr int CAT_IMAGE = 2, CAT_BOOKS = 3;
 
 private:
 	int cat = 0, sel = 0;
+	float scroll = 0, maxScroll = 0;
 	struct Geo {
 		bool wide;
 		float x, y, w;
@@ -568,3 +571,39 @@ extern bool gAutoTurn;
 
 /** Removes everything the app remembers about a book (after the file is deleted). */
 void forgetBook(const std::string& path);
+
+// ---------- the home tab ----------
+
+/** Switches the library tab: 0 home, 1 comics, 2 books. */
+void switchTab(int tab);
+/** Opens a series at a chapter (or its list of chapters). */
+void openSeries(SeriesPtr s, const std::string& book = "");
+SDL_Texture* bookCoverFor(const std::string& path, int w, int h);
+void bookPlaceholderFor(float x, float y, float w, float h, const std::string& title, const std::string& author);
+void bookInfo(const std::string& path, std::string& title, std::string& author, double& pct);
+/** Remembers a file that was just added over Wi-Fi, for "Recently added" (main thread). */
+void noteAdded(const std::string& path, bool book);
+
+class StartView : public View {
+public:
+	StartView();
+	void draw(float W, float H) override;
+	void key(Key k) override;
+	void tap(float x, float y) override;
+	void enter() override;
+
+private:
+	struct Item {
+		enum Kind { Comic, Book, Stats, Added } kind;
+		float x, y, w, h;
+		std::string path, book; // series path (comics) or book path; the chapter for "continue"
+	};
+	std::vector<SeriesPtr> series;
+	std::vector<Item> items;
+	int sel = 0;
+	void reload();
+	void layout(float W, float H);
+	SeriesPtr seriesAt(const std::string& path);
+	void activate(const Item& it);
+	void menu();
+};

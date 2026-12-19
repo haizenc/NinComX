@@ -43,6 +43,8 @@ pick one in Settings → Display & theme → Language.
 - Two pages side by side in landscape (right to left for manga), cover on its own
 - Panel by panel: panels are found on the page and shown one at a time, the rest dimmed
 - Auto page turn, or a steady scroll in strip mode
+- Save a page, or the current panel, as a JPEG (downloadable from the Wi-Fi page)
+- Optional vibration on page turns, with several patterns to choose from
 - Automatic margin trimming, background matched to the page edges
 - Brightness, contrast and sharpness; night mode with a warm tint — adjusted over the page,
   so you see the result at once
@@ -71,6 +73,8 @@ pick one in Settings → Display & theme → Language.
 - Remembers the exact paragraph, even after changing the font or rotating the screen
 
 **Library**
+- A home tab: continue the comic and the book you are reading, today's goal, the week,
+  and what was added lately
 - "Continue reading", covers, progress per series and chapter
 - Search, sorting, filter by not started / reading / finished
 - Favourites and your own tags for comic series
@@ -159,6 +163,7 @@ Static fonts work best; for a variable font only its default style is used.
 | Where | Button | Action |
 |---|---|---|
 | Library | A / B | open / back |
+| | L / R | Home / Comics / Books |
 | | − | menu: search, sort, filter, statistics, updates, Wi-Fi, rename, delete |
 | | X | settings |
 | | Y | rotate the screen |
@@ -171,7 +176,7 @@ Static fonts work best; for a variable font only its default style is used.
 | | X | mode: fit page / fit width / strip |
 | | − | reading direction |
 | | right stick | zoom, press to reset |
-| Panel | ↓, then ← → and A | quick buttons (crop, night, direction, mode, bookmark, panels, rotate) |
+| Panel | ↓, then ← → and A | quick buttons (crop, night, direction, mode, bookmark, panels, save, rotate) |
 | | − | image settings over the page, auto page turn, two pages side by side |
 | Book | ← → / L R / swipe / tap the edges | turn pages |
 | | A or tap in the middle | panel: contents, bookmark, font size, typeface, page colour, dictionary |

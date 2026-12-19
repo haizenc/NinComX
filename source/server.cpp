@@ -39,7 +39,7 @@ button{margin-top:12px;padding:12px 20px;border-radius:22px;border:0;background:
 li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff8a80}.ok{color:#7fd69a}small{display:block;color:#a9adb8}.hint{color:#a9adb8;font-size:14px}
 .row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #20232b}.row.sub{padding-left:18px}.nm{flex:1;min-width:0}.nm b{font-weight:600}.nm small{display:block}
 .acts{display:flex;gap:6px;flex-shrink:0}.b{margin:0;padding:6px 12px;border-radius:14px;border:0;background:#2f333d;color:#f2f0ea;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer}.b.del{background:#5a2a26}
-details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}h3 small{color:#a9adb8;font-weight:400}
+details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}h3 small{color:#a9adb8;font-weight:400}.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.pics figure{margin:0}.pics img{width:100%;height:150px;object-fit:cover;border-radius:8px;background:#181a20}.pics figcaption{font-size:12px;color:#a9adb8;word-break:break-all;display:flex;gap:6px;align-items:center;justify-content:space-between}
 </style></head><body>
 <h1>Загрузка комиксов на Switch</h1>
 <label for="series">Серия</label>
@@ -54,7 +54,7 @@ details summary{list-style:none;cursor:pointer}details summary::-webkit-details-
 <h2 style="margin-top:40px">На карте памяти</h2>
 <p class="hint">Всё, что уже лежит на Switch. Можно скачать файл обратно на компьютер, переименовать или удалить.</p>
 <div id="lib">Загрузка…</div>
-<script>const L={mb:'МБ',kb:'КБ',dl:'Скачать',ren:'Переименовать',del:'Удалить',books:'Книги',comics:'Комиксы',none:'Пусто',done:'прочитано',ch:'глав',read:'прочитано',askDel:'Удалить с карты памяти насовсем?',askRen:'Новое название',err:'Не удалось загрузить список'};</script>
+<script>const L={saved:'Сохранённые картинки',mb:'МБ',kb:'КБ',dl:'Скачать',ren:'Переименовать',del:'Удалить',books:'Книги',comics:'Комиксы',none:'Пусто',done:'прочитано',ch:'глав',read:'прочитано',askDel:'Удалить с карты памяти насовсем?',askRen:'Новое название',err:'Не удалось загрузить список'};</script>
 <script src="/lib.js"></script>
 <h2 style="margin-top:40px">Резервная копия</h2>
 <p class="hint">Прогресс чтения, закладки, статистика и настройки — всё, что хранится в state.json. Сохраните копию перед переустановкой или чтобы перенести прогресс на другую карту памяти.</p>
@@ -103,7 +103,7 @@ button{margin-top:12px;padding:12px 20px;border-radius:22px;border:0;background:
 li{margin:10px 0;list-style:none}progress{width:100%}ul{padding:0}.err{color:#ff8a80}.ok{color:#7fd69a}small{display:block;color:#a9adb8}.hint{color:#a9adb8;font-size:14px}
 .row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #20232b}.row.sub{padding-left:18px}.nm{flex:1;min-width:0}.nm b{font-weight:600}.nm small{display:block}
 .acts{display:flex;gap:6px;flex-shrink:0}.b{margin:0;padding:6px 12px;border-radius:14px;border:0;background:#2f333d;color:#f2f0ea;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer}.b.del{background:#5a2a26}
-details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}h3 small{color:#a9adb8;font-weight:400}
+details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}h3 small{color:#a9adb8;font-weight:400}.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.pics figure{margin:0}.pics img{width:100%;height:150px;object-fit:cover;border-radius:8px;background:#181a20}.pics figcaption{font-size:12px;color:#a9adb8;word-break:break-all;display:flex;gap:6px;align-items:center;justify-content:space-between}
 </style></head><body>
 <h1>Upload comics to Switch</h1>
 <label for="series">Series</label>
@@ -118,7 +118,7 @@ details summary{list-style:none;cursor:pointer}details summary::-webkit-details-
 <h2 style="margin-top:40px">On the memory card</h2>
 <p class="hint">Everything already on the Switch. Download a file back to the computer, rename it or delete it.</p>
 <div id="lib">Loading…</div>
-<script>const L={mb:'MB',kb:'KB',dl:'Download',ren:'Rename',del:'Delete',books:'Books',comics:'Comics',none:'Empty',done:'finished',ch:'chapters',read:'finished',askDel:'Delete from the memory card for good?',askRen:'New name',err:'Could not load the list'};</script>
+<script>const L={saved:'Saved pictures',mb:'MB',kb:'KB',dl:'Download',ren:'Rename',del:'Delete',books:'Books',comics:'Comics',none:'Empty',done:'finished',ch:'chapters',read:'finished',askDel:'Delete from the memory card for good?',askRen:'New name',err:'Could not load the list'};</script>
 <script src="/lib.js"></script>
 <h2 style="margin-top:40px">Backup</h2>
 <p class="hint">Reading progress, bookmarks, statistics and settings: everything kept in state.json. Save a copy before reinstalling or to move your progress to another memory card.</p>
@@ -162,6 +162,7 @@ async function loadLib(){const box=document.getElementById('lib');try{const r=aw
 h+='<h3>'+L.books+' <small>'+d.books.length+'</small></h3>';
 if(!d.books.length)h+='<p class="hint">'+L.none+'</p>';
 for(const b of d.books)h+='<div class="row"><div class="nm"><b>'+esc(b.title)+'</b><small>'+esc(b.author||'')+(b.author?' · ':'')+mb(b.size)+(b.done?' · '+L.done:b.pct>0?' · '+pct(b.pct):'')+'</small></div>'+btns(b.path,true)+'</div>';
+if(d.saved&&d.saved.length){h+='<h3>'+L.saved+' <small>'+d.saved.length+'</small></h3><div class="pics">';for(const p of d.saved)h+='<figure><a href="/api/download?path='+encodeURIComponent(p.path)+'" download><img loading="lazy" src="/api/download?view=1&path='+encodeURIComponent(p.path)+'"></a><figcaption>'+esc(p.title)+'<button class="b del" data-del="'+esc(p.path)+'">'+L.del+'</button></figcaption></figure>';h+='</div>'}
 h+='<h3>'+L.comics+' <small>'+d.comics.length+'</small></h3>';
 if(!d.comics.length)h+='<p class="hint">'+L.none+'</p>';
 for(const s of d.comics){const read=s.items.filter(i=>i.done).length;
@@ -317,7 +318,8 @@ static bool isDirPath(const std::string& p) {
 
 /** Only files of the library may be touched from the page. */
 static bool libraryPath(const std::string& p) {
-	bool inside = (p.rfind("sdmc:/comics/", 0) == 0 && p.size() > 13) || (p.rfind("sdmc:/books/", 0) == 0 && p.size() > 12);
+	bool inside = (p.rfind("sdmc:/comics/", 0) == 0 && p.size() > 13) || (p.rfind("sdmc:/books/", 0) == 0 && p.size() > 12) ||
+	              (p.rfind("sdmc:/switch/nincomx/saved/", 0) == 0 && p.size() > 27);
 	return inside && p.find("/../") == std::string::npos && p.find("/./") == std::string::npos && p.back() != '/' &&
 	       (p.size() < 3 || p.compare(p.size() - 3, 3, "/..") != 0) && p.find('\\') == std::string::npos;
 }
@@ -428,7 +430,13 @@ std::string UploadServer::library() {
 				stack.push_back({cp, depth + 1});
 		}
 	}
-	return json({{"comics", comics}, {"books", books}}).dump(-1, ' ', false, json::error_handler_t::replace);
+	json saved = json::array();
+	for (auto& n : listNames("sdmc:/switch/nincomx/saved")) {
+		std::string l = lowerAscii(n);
+		if (l.size() > 4 && (l.compare(l.size() - 4, 4, ".jpg") == 0 || l.compare(l.size() - 4, 4, ".png") == 0))
+			saved.push_back({{"path", "sdmc:/switch/nincomx/saved/" + n}, {"title", n}, {"size", std::max(0LL, fileSize("sdmc:/switch/nincomx/saved/" + n))}});
+	}
+	return json({{"comics", comics}, {"books", books}, {"saved", saved}}).dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 static std::string downloadName(const std::string& path) {
@@ -449,7 +457,7 @@ static std::string pctEncode(const std::string& s) {
 	return o;
 }
 
-void UploadServer::sendFile(int c, const std::string& path) {
+void UploadServer::sendFile(int c, const std::string& path, bool inlineImage) {
 	FILE* f = fopen(sdPath(path).c_str(), "rb");
 	long long size = fileSize(path);
 	if (!f || size < 0) {
@@ -458,10 +466,13 @@ void UploadServer::sendFile(int c, const std::string& path) {
 	}
 	std::string ascii = asciiName(baseName(path));
 	char head[1024];
-	snprintf(head, sizeof head,
-	         "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lld\r\nConnection: close\r\n"
-	         "Content-Disposition: attachment; filename=\"%s\"; filename*=UTF-8''%s\r\n\r\n",
-	         size, ascii.c_str(), pctEncode(downloadName(path)).c_str());
+	if (inlineImage)
+		snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %lld\r\nConnection: close\r\nCache-Control: max-age=3600\r\n\r\n", size);
+	else
+		snprintf(head, sizeof head,
+		         "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lld\r\nConnection: close\r\n"
+		         "Content-Disposition: attachment; filename=\"%s\"; filename*=UTF-8''%s\r\n\r\n",
+		         size, ascii.c_str(), pctEncode(downloadName(path)).c_str());
 	if (!sendAll(c, head, strlen(head))) {
 		fclose(f);
 		return;
@@ -524,7 +535,7 @@ void UploadServer::handle(int c) {
 	if (method == "GET" && path == "/api/download") {
 		std::string p = q.count("path") ? q["path"] : "";
 		if (!libraryPath(p) || isDirPath(p)) return respond(c, 400, "text/plain", "bad path");
-		return sendFile(c, p);
+		return sendFile(c, p, q.count("view") > 0);
 	}
 	if (method == "POST" && path == "/api/delete") {
 		std::string p = q.count("path") ? q["path"] : "";
@@ -762,9 +773,10 @@ bool UploadServer::upload(int c, const std::map<std::string, std::string>& q, lo
 		std::lock_guard<std::mutex> lk(m);
 		for (auto& [k, v] : nm) names[k] = v;
 	}
-	W.toMain([nm] {
+	W.toMain([nm, dest, book] {
 		if (!S["names"].is_object()) S["names"] = json::object();
 		for (auto& [k, v] : nm) S["names"][k] = v;
+		noteAdded(dest, book);
 		saveState();
 		libraryDirty = true;
 	});

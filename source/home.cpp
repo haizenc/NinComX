@@ -87,7 +87,6 @@ void coverProbed(const std::string& seriesPath, const Probe& p) {
 
 HomeView::HomeView() {
 	gHome = this;
-	S["tab"] = "comics";
 	reload();
 }
 
@@ -215,7 +214,7 @@ void HomeView::ensureVisible(const Layout& L) {
 void HomeView::draw(float W, float H) {
 	const Theme& t = T();
 	Layout L = layout(W, H);
-	libraryHeader(W, 0);
+	libraryHeader(W, 1);
 	if (items.empty() && filtered() && query.empty()) {
 		G.text(std::string(tr("Нет серий: ")) + filterLabel(filterId()), W / 2, H / 2 - 20, 26, t.text, Align::Center);
 		G.text(tr("«−» → Показывать — сменить фильтр"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
@@ -322,7 +321,9 @@ void HomeView::drawTile(int i, const Layout& L) {
 	G.text(G.fit(s.title, 14, L.colW), x, y + L.coverH + 18, 14, t.text);
 }
 
-void HomeView::open(SeriesPtr s, const std::string& book) {
+void HomeView::open(SeriesPtr s, const std::string& book) { openSeries(s, book); }
+
+void openSeries(SeriesPtr s, const std::string& book) {
 	scanSeries(*s);
 	Loc first = firstBook(*s);
 	if (!first.ok()) {
@@ -338,7 +339,7 @@ void HomeView::open(SeriesPtr s, const std::string& book) {
 void HomeView::key(Key k) {
 	Layout L = layout(app::width(), app::height());
 	int n = (int)items.size();
-	if (k == Key::L || k == Key::R) return app::replaceTop(new BooksView());
+	if (k == Key::L || k == Key::R) return switchTab(k == Key::L ? 0 : 2);
 	if (k == Key::Minus) return menu();
 	if (k == Key::X) return app::push(new SettingsView());
 	if (k == Key::B && !query.empty()) {
@@ -373,7 +374,8 @@ void HomeView::tap(float x, float y) {
 	float W = app::width(), H = app::height();
 	Layout L = layout(W, H);
 	if (y < HEADER_H) {
-		if (libraryTabAt(x, y, W) == 1) return app::replaceTop(new BooksView());
+		int tab = libraryTabAt(x, y, W);
+		if (tab == 0 || tab == 2) return switchTab(tab);
 		if (x > W - 220) app::push(new SettingsView());
 		return;
 	}

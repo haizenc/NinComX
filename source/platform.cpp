@@ -1,6 +1,8 @@
 #include "platform.h"
 #include "util.h"
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 #include <cstdlib>
 #include <ctime>
 
@@ -16,6 +18,34 @@ void logLine(const std::string& s) {
 	printf("[log] %s\n", s.c_str());
 #endif
 }
+
+
+// ---------- vibration patterns ----------
+
+namespace {
+struct RumbleStep {
+	int ms;
+	float al, fl, ah, fh; // low band amplitude and frequency, high band amplitude and frequency
+};
+struct RumblePattern {
+	const char* name;
+	std::vector<RumbleStep> steps;
+};
+const std::vector<RumblePattern>& patterns() {
+	static const std::vector<RumblePattern> p = {
+	    {"щелчок", {{14, 0.10f, 160, 0.45f, 320}}},
+	    {"мягкий толчок", {{28, 0.35f, 110, 0.10f, 220}}},
+	    {"шорох страницы", {{10, 0.05f, 160, 0.30f, 640}, {10, 0.05f, 160, 0.22f, 560}, {10, 0.04f, 160, 0.15f, 480}, {10, 0.03f, 160, 0.08f, 400}}},
+	    {"двойной", {{12, 0.15f, 160, 0.40f, 320}, {45, 0, 160, 0, 320}, {12, 0.15f, 160, 0.40f, 320}}},
+	    {"глубокий", {{40, 0.55f, 80, 0.10f, 160}}},
+	    {"капля", {{8, 0, 160, 0.50f, 900}, {18, 0.25f, 140, 0, 320}}},
+	};
+	return p;
+}
+} // namespace
+
+int rumblePatternCount() { return (int)patterns().size(); }
+const char* rumblePatternName(int i) { return patterns()[std::clamp(i, 0, rumblePatternCount() - 1)].name; }
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -43,8 +73,61 @@ void platformExit() {
 	if (plOk) plExit();
 }
 
+
+// HD rumble: the steps of the playing pattern are sent from platformInput, once a frame
+static bool vibOk = false, vibTried = false;
+static HidVibrationDeviceHandle vibHand[2], vibDual[2], vibPro[1];
+static std::vector<RumbleStep> vibSteps;
+static size_t vibStep = 0;
+static double vibUntil = 0;
+static bool vibActive = false;
+
+static void vibSend(const RumbleStep& s, float k) {
+	HidVibrationValue v;
+	v.amp_low = std::min(1.f, s.al * k);
+	v.freq_low = s.fl;
+	v.amp_high = std::min(1.f, s.ah * k);
+	v.freq_high = s.fh;
+	HidVibrationValue vv[2] = {v, v};
+	u32 style = padGetStyleSet(&pad);
+	if (style & HidNpadStyleTag_NpadHandheld) hidSendVibrationValues(vibHand, vv, 2);
+	else if (style & HidNpadStyleTag_NpadJoyDual) hidSendVibrationValues(vibDual, vv, 2);
+	else if (style & HidNpadStyleTag_NpadFullKey) hidSendVibrationValues(vibPro, vv, 1);
+}
+
+static float vibK = 1;
+
+void rumblePlay(int i, float strength) {
+	if (!vibTried) {
+		vibTried = true;
+		vibOk = R_SUCCEEDED(hidInitializeVibrationDevices(vibHand, 2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld));
+		hidInitializeVibrationDevices(vibDual, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);
+		hidInitializeVibrationDevices(vibPro, 1, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey);
+	}
+	if (!vibOk || i < 0 || i >= rumblePatternCount()) return;
+	vibSteps = patterns()[i].steps;
+	vibStep = 0;
+	vibK = std::clamp(strength, 0.f, 1.f) * 1.6f;
+	vibSend(vibSteps[0], vibK);
+	vibUntil = nowMs() + vibSteps[0].ms;
+	vibActive = true;
+}
+
+static void vibTick() {
+	if (!vibActive || nowMs() < vibUntil) return;
+	vibStep++;
+	if (vibStep >= vibSteps.size()) {
+		vibSend({0, 0, 160, 0, 320}, 0);
+		vibActive = false;
+		return;
+	}
+	vibSend(vibSteps[vibStep], vibK);
+	vibUntil = nowMs() + vibSteps[vibStep].ms;
+}
+
 void platformInput(RawInput& in) {
 	padUpdate(&pad);
+	vibTick();
 	u64 b = padGetButtons(&pad);
 	in.held = 0;
 	const std::pair<u64, uint64_t> map[] = {
@@ -162,6 +245,7 @@ void romfsRelease() {}
 void romfsReacquire() {}
 void platformExit() {}
 void platformInput(RawInput&) {}
+void rumblePlay(int i, float strength) { logLine(std::string("rumble: ") + rumblePatternName(i) + " " + std::to_string(strength)); }
 
 std::string sdPath(const std::string& p) {
 	if (p.rfind("sdmc:/", 0) == 0) {

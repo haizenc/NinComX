@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "library.h"
 #include "platform.h"
 #include "util.h"
 #include "views.h"
@@ -317,6 +318,33 @@ bool ReaderView::dualOn() const {
 	return bget("dual", false) && !panelMode && opt().fit == "page" && app::width() > app::height() && zoom == 1;
 }
 
+// ---------- saving a picture ----------
+
+/** Saves the page, or the panel shown in panel mode, as a JPEG in switch/nincomx/saved. */
+void ReaderView::savePicture() {
+	auto it = slots.find(index);
+	if (it == slots.end() || !it->second.full) return app::toast(tr("Страница ещё не загружена"));
+	auto full = it->second.full;
+	IRect r = srcOf(it->second, index);
+	const std::vector<IRect>* ps = panelMode ? panelsNow() : nullptr;
+	bool isPanel = ps && panel >= 0 && panel < (int)ps->size();
+	if (isPanel) r = (*ps)[panel];
+	std::string name = asciiName(cleanName(s->title));
+	if (name.size() > 40) name.resize(40);
+	name += "_" + asciiName(cleanName(stripExt(baseName(book.path)))) + "_p" + std::to_string(index + 1);
+	if (isPanel) name += "_k" + std::to_string(panel + 1);
+	std::string dir = std::string(DATA) + "/saved", path = dir + "/" + name + ".jpg";
+	W.post([full, r, dir, path] {
+		Img out;
+		resampleArea(*full, r, r.w, r.h, out);
+		std::vector<uint8_t> jpg;
+		bool ok = mkdirs(dir), done = ok && encodeJpeg(out, 92, jpg) && writeAll(path, jpg.data(), jpg.size());
+		W.toMain([done, path] {
+			app::toast(done ? trf("Сохранено: %s", path.substr(path.find("saved/")).c_str()) : std::string(tr("Не удалось сохранить картинку")));
+		});
+	});
+}
+
 // ---------- panel by panel ----------
 
 const std::vector<IRect>* ReaderView::panelsNow() const {
@@ -373,6 +401,7 @@ bool ReaderView::goPanel(int k) {
 	pan = {true, z0, x0, y0, zoom, px, py, app::now()};
 	zoom = z0, px = x0, py = y0;
 	panel = k;
+	pageRumble();
 	moving = app::now() + 400;
 	labelUntil = app::now() + 1200;
 	app::animate(400);
@@ -501,7 +530,10 @@ void ReaderView::turn(int dir) {
 		return;
 	}
 	int i = stepFrom(dir);
-	if (i >= 0 && i < pages()) return show(i, dir < 0);
+	if (i >= 0 && i < pages()) {
+		pageRumble();
+		return show(i, dir < 0);
+	}
 	changeChapter(dir);
 }
 
@@ -543,6 +575,7 @@ void ReaderView::finishAnim() {
 	animOn = false;
 	swipeX = 0;
 	if (anim.commit) {
+		pageRumble();
 		int i = stepFrom(anim.commit);
 		if (i >= 0 && i < pages()) show(i, anim.commit < 0);
 		else changeChapter(anim.commit);
@@ -808,7 +841,7 @@ ReaderView::Hud ReaderView::hudGeo(float W, float H) {
 	h.thumbX0 = (W - (h.thumbN * h.thumbStep - 12)) / 2;
 	h.sliderX = 62;
 	h.sliderW = W - 124;
-	h.quickW = (W - 40 - 6 * 8) / 7;
+	h.quickW = (W - 40 - 7 * 8) / 8;
 	return h;
 }
 
@@ -839,7 +872,7 @@ int ReaderView::minutesLeft() {
 	return left > 0 ? std::max(1, (int)std::lround(left * per / 60000)) : 0;
 }
 
-enum { IC_CROP, IC_MOON, IC_LEFT, IC_RIGHT, IC_PAGE, IC_WIDTH, IC_STRIP, IC_MARK, IC_ROTATE, IC_PANELS };
+enum { IC_CROP, IC_MOON, IC_LEFT, IC_RIGHT, IC_PAGE, IC_WIDTH, IC_STRIP, IC_MARK, IC_ROTATE, IC_PANELS, IC_SAVE };
 
 static std::vector<int> marksOf(const std::string& path) {
 	std::vector<int> out;
@@ -902,6 +935,7 @@ std::vector<ReaderView::Quick> ReaderView::quick() {
 			             app::toast(tr("Страница целиком"));
 		             }
 	             }});
+	q.push_back({IC_SAVE, tr("Снимок"), false, [this] { savePicture(); }});
 	q.push_back({IC_ROTATE, tr("Поворот"), false, [this] {
 		             app::cycleRotation();
 		             applySpread();
@@ -959,6 +993,11 @@ static void drawIcon(int ic, float cx, float cy, Color c) {
 		poly({-6, 2, 6, 2, 6, 11, -6, 11}, cx, cy, c, true);
 		break;
 	case IC_MARK: poly({-6, -10, 6, -10, 6, 10, 0, 5, -6, 10}, cx, cy, c, true); break;
+	case IC_SAVE:
+		// a camera
+		poly({-11, -5, -5, -5, -3, -9, 3, -9, 5, -5, 11, -5, 11, 9, -11, 9}, cx, cy, c, true);
+		arc(cx, cy + 2, 4.5f, 0, PI * 2, c);
+		break;
 	case IC_PANELS:
 		poly({-10, -9, 10, -9, 10, 9, -10, 9}, cx, cy, c, true);
 		G.line(cx - 10, cy - 1, cx + 10, cy - 1, 2, c);

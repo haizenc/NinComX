@@ -36,5 +36,5 @@ private:
 	bool upload(int c, const std::map<std::string, std::string>& q, long long len, std::string& body, std::string& resp);
 	std::string tree();
 	std::string library();
-	void sendFile(int c, const std::string& path);
+	void sendFile(int c, const std::string& path, bool inlineImage = false);
 };

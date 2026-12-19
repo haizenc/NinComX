@@ -185,6 +185,29 @@ std::vector<Cat>& cats() {
 			          if (G[k] <= g) i = k;
 		          S["goal"] = G[(i + d + 10) % 10];
 	          }},
+	         {"Вибрация при перелистывании", "Каждый вариант сразу пробуется — выберите тот, что приятнее", RowKind::Choice,
+	          [] {
+		          int r = iget("rumble", -1);
+		          return std::string(tr(r < 0 ? "выключена" : rumblePatternName(r)));
+	          },
+	          nullptr,
+	          [](int d) {
+		          int n = rumblePatternCount(), r = iget("rumble", -1) + 1; // 0 = off
+		          r = (r + d + n + 1) % (n + 1);
+		          S["rumble"] = r - 1;
+		          if (r > 0) rumblePlay(r - 1, (float)std::clamp(dget("rumbleStr", 0.6), 0.1, 1.0));
+	          }},
+	         {"Сила вибрации", "Насколько ощутима вибрация при перелистывании", RowKind::Slider,
+	          [] { return std::to_string((int)std::lround(std::clamp(dget("rumbleStr", 0.6), 0.1, 1.0) * 100)) + "%"; },
+	          [] { return (std::clamp(dget("rumbleStr", 0.6), 0.1, 1.0) - 0.1) / 0.9; },
+	          [](int d) {
+		          S["rumbleStr"] = std::clamp(std::round((dget("rumbleStr", 0.6) + d * 0.1) * 10) / 10, 0.1, 1.0);
+		          rumblePlay(std::max(0, iget("rumble", 0)), (float)dget("rumbleStr", 0.6));
+	          },
+	          [](double f) {
+		          S["rumbleStr"] = std::clamp(std::round((0.1 + f * 0.9) * 10) / 10, 0.1, 1.0);
+		          rumblePlay(std::max(0, iget("rumble", 0)), (float)dget("rumbleStr", 0.6));
+	          }},
 	         autoInterval("auto_s", "Автолистание: интервал", "Сколько секунд на страницу; в ленте — на один экран"),
 	         {"Направление чтения по умолчанию", "В панели читалки можно задать своё для каждой серии", RowKind::Choice,
 	          [] { return std::string(tr(bget("rtl", true) ? "справа налево" : "слева направо")); }, nullptr, [](int) { flip("rtl", true); }},
@@ -354,12 +377,30 @@ void SettingsView::draw(float W, float H) {
 			G.text(tr(cs[i].name), x + tw / 2, HEADER_H + 34, 15, on ? t.itx : t.muted, Align::Center);
 		}
 	}
-	float y = g.y;
 	auto& rows = cs[cat].rows;
+	// long sections scroll: keep the chosen row on the screen
+	{
+		float top = 0, total = 0, viewH = H - FOOTER_H - g.y - 8;
+		for (size_t i = 0; i < rows.size(); i++) {
+			if ((int)i == sel) top = total;
+			total += rowH(rows[i]);
+		}
+		float selH = sel < (int)rows.size() ? rowH(rows[sel]) : 0;
+		if (top < scroll) scroll = top;
+		if (top + selH > scroll + viewH) scroll = top + selH - viewH;
+		scroll = std::clamp(scroll, 0.f, std::max(0.f, total - viewH));
+		maxScroll = std::max(0.f, total - viewH);
+	}
+	G.clip(0, g.y - 6, W, H - FOOTER_H - g.y + 6);
+	float y = g.y - scroll;
 	for (size_t i = 0; i < rows.size(); i++) {
 		const Row& r = rows[i];
 		float h = rowH(r);
 		bool on = (int)i == sel;
+		if (y + h < g.y - 10 || y > H) {
+			y += h;
+			continue;
+		}
 		G.fillRR(g.x, y, g.w, h - 8, 12, on ? t.raised : t.card);
 		if (on) G.strokeRR(g.x, y, g.w, h - 8, 12, t.accent, 2);
 		std::string choice = r.kind == RowKind::Choice ? "‹ " + r.text() + " ›" : r.kind == RowKind::Action ? r.text() : "";
@@ -400,6 +441,7 @@ void SettingsView::draw(float W, float H) {
 		}
 		y += h;
 	}
+	G.unclip();
 	footer(W, H, {{"A", tr("Изменить")}, {"L / R", tr("Раздел")}, {"B", tr("Назад")}});
 }
 
@@ -420,6 +462,7 @@ void SettingsView::key(Key k) {
 	if (k == Key::L || k == Key::R) {
 		cat = (cat + (k == Key::R ? 1 : (int)cs.size() - 1)) % (int)cs.size();
 		sel = 0;
+		scroll = 0;
 	} else if (k == Key::Up) sel = std::max(0, sel - 1);
 	else if (k == Key::Down) sel = std::min(n - 1, sel + 1);
 	else if (k == Key::A || k == Key::Right) change(1);
@@ -433,15 +476,16 @@ void SettingsView::tap(float x, float y) {
 	if (y > H - FOOTER_H || y < HEADER_H) return;
 	if (g.wide && x < 32 + 240) {
 		int i = (int)std::floor((y - HEADER_H - 24) / 52);
-		if (y >= HEADER_H + 24 && i >= 0 && i < (int)cs.size()) cat = i, sel = 0;
+		if (y >= HEADER_H + 24 && i >= 0 && i < (int)cs.size()) cat = i, sel = 0, scroll = 0;
 		return;
 	}
 	if (!g.wide && y >= HEADER_H + 12 && y <= HEADER_H + 56) {
 		int i = (int)std::floor((x - 24) / ((W - 48) / cs.size()));
-		if (i >= 0 && i < (int)cs.size()) cat = i, sel = 0;
+		if (i >= 0 && i < (int)cs.size()) cat = i, sel = 0, scroll = 0;
 		return;
 	}
-	float ry = g.y;
+	float ry = g.y - scroll;
+	if (y < g.y - 6) return;
 	auto& rows = cs[cat].rows;
 	for (size_t i = 0; i < rows.size(); i++) {
 		float h = rowH(rows[i]);
@@ -660,4 +704,31 @@ void QuickSettingsView::drag(float, float, float x, float y) {
 	float valW = g.colW * 0.5f, rx = rx0 + g.colW - 16, tw = valW - 70, sx = rx - 56 - tw;
 	r.set(std::clamp((x - sx) / tw, 0.f, 1.f));
 	applied();
+}
+
+void pageRumble() {
+	int r = iget("rumble", -1);
+	if (r >= 0 && !gAutoTurn) rumblePlay(r, (float)std::clamp(dget("rumbleStr", 0.6), 0.1, 1.0));
+}
+
+
+void SettingsView::drag(float, float dy, float, float) {
+	scroll = std::clamp(scroll - dy, 0.f, maxScroll);
+	// keep the chosen row among the visible ones, or drawing would scroll back to it
+	auto& rows = cats()[cat].rows;
+	float viewH = app::height() - FOOTER_H - geo(app::width()).y - 8, top = 0;
+	int firstVis = -1, lastVis = -1;
+	float selTop = 0, selH = 0;
+	for (int i = 0; i < (int)rows.size(); i++) {
+		float h = rowH(rows[i]);
+		if (top >= scroll - 0.5f && top + h <= scroll + viewH + 0.5f) {
+			if (firstVis < 0) firstVis = i;
+			lastVis = i;
+		}
+		if (i == sel) selTop = top, selH = h;
+		top += h;
+	}
+	if (firstVis >= 0 && selTop < scroll) sel = firstVis;
+	else if (lastVis >= 0 && selTop + selH > scroll + viewH) sel = lastVis;
+	app::invalidate();
 }

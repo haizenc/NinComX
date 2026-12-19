@@ -17,9 +17,11 @@ static const char* BOOKS_DIR = "sdmc:/books";
 
 // ---------- header with the two libraries ----------
 
+static const char* TAB_NAMES[] = {"Главная", "Комиксы", "Книги"};
+
 static float tabX(float W, int i, float& w) {
 	(void)W;
-	static const char* names[] = {"Комиксы", "Книги"};
+	const char* const* names = TAB_NAMES;
 	float x = 32 + G.textW("NinComX", 24) + 40;
 	for (int k = 0; k < i; k++) x += G.textW(tr(names[k]), 18) + 44;
 	w = G.textW(tr(names[i]), 18) + 28;
@@ -33,26 +35,26 @@ void libraryHeader(float W, int active) {
 	x += G.text("Nin", x, 32, 24, t.text);
 	x += G.text("Com", x, 32, 24, t.accent);
 	G.text("X", x, 32, 24, t.text);
-	static const char* names[] = {"Комиксы", "Книги"};
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < 3; i++) {
 		float w;
 		float tx = tabX(W, i, w);
 		if (i == active) G.fillRR(tx, 14, w, 36, 18, t.ibg);
-		G.text(tr(names[i]), tx + w / 2, 32, 18, i == active ? t.itx : t.muted, Align::Center);
+		G.text(tr(TAB_NAMES[i]), tx + w / 2, 32, 18, i == active ? t.itx : t.muted, Align::Center);
 	}
-	float w1;
-	float x1 = tabX(W, 1, w1);
-	keyCap(active == 0 ? "R" : "L", x1 + w1 + 10, 32, t, 24);
+	float w2;
+	float x2 = tabX(W, 2, w2);
+	keyCap("L / R", x2 + w2 + 10, 32, t, 24);
+	// in portrait there is no room for the word next to the key
 	const char* st = tr("Настройки");
-	float sw = G.textW(st, 15);
-	float kx = W - 32 - sw - 8 - 26;
+	float sw = W >= 1000 ? G.textW(st, 15) : 0;
+	float kx = W - 24 - sw - (sw > 0 ? 8 : 0) - 26;
 	keyCap("X", kx, HEADER_H / 2, t);
-	G.text(st, kx + 34, HEADER_H / 2, 15, t.muted);
+	if (sw > 0) G.text(st, kx + 34, HEADER_H / 2, 15, t.muted);
 }
 
 int libraryTabAt(float x, float y, float W) {
 	if (y > HEADER_H) return -1;
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < 3; i++) {
 		float w;
 		float tx = tabX(W, i, w);
 		if (x >= tx - 6 && x <= tx + w + 6) return i;
@@ -379,7 +381,7 @@ void BooksView::ensureVisible(const Layout& L) {
 void BooksView::draw(float W, float H) {
 	const Theme& t = T();
 	Layout L = layout(W, H);
-	libraryHeader(W, 1);
+	libraryHeader(W, 2);
 	if (items.empty() && !query.empty()) {
 		G.text(tr("Ничего не найдено: «") + G.fit(query, 26, W - 320) + "»", W / 2, H / 2 - 20, 26, t.text, Align::Center);
 		G.text(tr("B — показать всю библиотеку"), W / 2, H / 2 + 24, 18, t.muted, Align::Center);
@@ -469,10 +471,8 @@ void BooksView::key(Key k) {
 	Layout L = layout(app::width(), app::height());
 	int n = (int)items.size();
 	if (k == Key::L || k == Key::R) {
-		S["tab"] = "comics";
-		saveState();
 		gBooks = nullptr;
-		return app::replaceTop(new HomeView());
+		return switchTab(k == Key::L ? 1 : 0);
 	}
 	if (k == Key::Minus) return menu();
 	if (k == Key::X) return app::push(new SettingsView(SettingsView::CAT_BOOKS));
@@ -503,7 +503,10 @@ void BooksView::tap(float x, float y) {
 	Layout L = layout(W, H);
 	if (y < HEADER_H) {
 		int tab = libraryTabAt(x, y, W);
-		if (tab == 0) return key(Key::L);
+		if (tab == 0 || tab == 1) {
+			gBooks = nullptr;
+			return switchTab(tab);
+		}
 		if (x > W - 220) app::push(new SettingsView(SettingsView::CAT_BOOKS));
 		return;
 	}
@@ -995,6 +998,7 @@ void BookReaderView::turn(int dir) {
 	if (!ready || !pg) return;
 	double now = nowMs();
 	wordsFor = -1;
+	pageRumble();
 	if (dir > 0) addStats(1, std::min(now - lastTurn, 120000.0), "bstats");
 	lastTurn = now;
 	autoT0 = app::now();
@@ -2272,4 +2276,34 @@ void forgetBook(const std::string& path) {
 	if (sget("lastBook", "") == path) S.erase("lastBook");
 	dropBookCover(path);
 	saveState();
+}
+
+// ---------- for the home tab ----------
+
+SDL_Texture* bookCoverFor(const std::string& path, int w, int h) { return bookCover(path, w, h); }
+void bookPlaceholderFor(float x, float y, float w, float h, const std::string& title, const std::string& author) {
+	bookPlaceholder(x, y, w, h, title, author);
+}
+void bookInfo(const std::string& path, std::string& title, std::string& author, double& pct) {
+	title = stripExt(baseName(path));
+	if (title.size() > 4 && lowerAscii(title.substr(title.size() - 4)) == ".fb2") title.resize(title.size() - 4);
+	author.clear();
+	pct = 0;
+	json& m = meta();
+	if (m.contains(path) && m[path].is_object()) {
+		std::string t = m[path].value("t", "");
+		if (!t.empty()) title = t;
+		author = m[path].value("a", "");
+	}
+	if (S.contains("btitle") && S["btitle"].is_object() && S["btitle"].contains(path) && S["btitle"][path].is_string()) title = S["btitle"][path].get<std::string>();
+	if (json* pr = progressOf(path)) pct = pr->value("p", 0.0);
+}
+
+void switchTab(int tab) {
+	static const char* ids[] = {"home", "comics", "books"};
+	S["tab"] = ids[std::clamp(tab, 0, 2)];
+	saveState();
+	if (tab == 0) app::replaceTop(new StartView());
+	else if (tab == 1) app::replaceTop(new HomeView());
+	else app::replaceTop(new BooksView());
 }
