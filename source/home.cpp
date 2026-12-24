@@ -82,7 +82,13 @@ static int seriesState(Series& s, const Stats& st) {
 static constexpr float CONT_H = 84;
 
 void coverProbed(const std::string& seriesPath, const Probe& p) {
+	gLibRev++;
 	if (gHome) gHome->onProbe(seriesPath, p);
+	else {
+		Series s; // no list of comics on the screen: only the counts are stored
+		s.path = seriesPath;
+		applyProbe(s, p);
+	}
 }
 
 HomeView::HomeView() {
@@ -105,7 +111,37 @@ void HomeView::reload() {
 	app::invalidate();
 }
 
+SkinUi* HomeView::skin() {
+	if (!skinOn()) {
+		ui.reset();
+		return nullptr;
+	}
+	if (!ui || ui->skin != skinId()) {
+		ui = SkinUi::make(skinId());
+		ui->open = [](const LibEntry& e, bool list) {
+			if (list || e.done) openSeries(e.s);
+			else readSeries(e.s);
+		};
+		ui->search = [this] { search(); };
+		uiOld = true;
+	}
+	if (uiOld) {
+		uiOld = false;
+		LibModel lm;
+		lm.tab = 1;
+		lm.items = comicEntries(items);
+		lm.sort = sget("sort", "recent");
+		lm.query = query;
+		lm.filtered = filtered();
+		lm.order = !query.empty() ? tr("поиск «") + query + tr("» · B — сбросить") : lm.sort == "recent" ? tr("сначала недавние") : tr("по названию");
+		if (filtered() && query.empty()) lm.order = items.empty() ? filterLabel(filterId()) : lm.order + " · " + filterLabel(filterId());
+		ui->set(std::move(lm));
+	}
+	return ui.get();
+}
+
 void HomeView::refresh() {
+	uiOld = true;
 	all.erase(std::remove_if(all.begin(), all.end(), [](const SeriesPtr& s) { return s->scanned && s->groups.empty(); }), all.end());
 	items.clear();
 	std::string q = lowerUtf8(query);
@@ -140,6 +176,7 @@ void HomeView::onProbe(const std::string& path, const Probe& p) {
 	for (auto& s : all)
 		if (s->path == path) {
 			applyProbe(*s, p);
+			uiOld = true;
 			if (filtered()) {
 				std::string cur = sel >= 0 && sel < (int)items.size() ? items[sel]->path : "";
 				refresh();
@@ -212,6 +249,7 @@ void HomeView::ensureVisible(const Layout& L) {
 }
 
 void HomeView::draw(float W, float H) {
+	if (SkinUi* u = skin()) return u->draw(W, H);
 	const Theme& t = T();
 	Layout L = layout(W, H);
 	libraryHeader(W, 1);
@@ -336,11 +374,36 @@ void openSeries(SeriesPtr s, const std::string& book) {
 	else app::push(new SeriesView(s));
 }
 
+void readSeries(SeriesPtr s) {
+	Loc l = resumeLoc(*s);
+	if (!l.ok()) return app::toast(tr("В этой папке нет комиксов"));
+	app::push(new ReaderView(s, l));
+}
+
+MenuView::Item skinMenuItem(View* below) {
+	return {std::string(tr("Оформление: ")) + tr(skinName(skinId())) + " ›", [below] {
+		        std::vector<MenuView::Item> sm;
+		        for (int i = 0; i < SKIN_COUNT; i++)
+			        sm.push_back({(i == skinId() ? "•  " : "    ") + std::string(tr(skinName(i))), [i] {
+				                      setSkin(i);
+				                      if (i != SKIN_CLASSIC && app::rot() != 0) app::toast(tr("Оформление видно в горизонтальном положении"), 2600);
+			                      }});
+		        app::push(new MenuView(below, tr("Оформление"), sm));
+	        }};
+}
+
 void HomeView::key(Key k) {
 	Layout L = layout(app::width(), app::height());
 	int n = (int)items.size();
 	if (k == Key::L || k == Key::R) return switchTab(k == Key::L ? 0 : 2);
-	if (k == Key::Minus) return menu();
+	SkinUi* u = skin();
+	if (k == Key::Minus) {
+		if (u) {
+			sel = -1;
+			if (const LibEntry* e = u->current()) selectPath(e->path);
+		}
+		return menu();
+	}
 	if (k == Key::X) return app::push(new SettingsView());
 	if (k == Key::B && !query.empty()) {
 		query.clear();
@@ -352,6 +415,10 @@ void HomeView::key(Key k) {
 		if (!cur.empty()) selectPath(cur);
 		scroll = 0;
 		return ensureVisible(layout(app::width(), app::height()));
+	}
+	if (u) {
+		u->key(k);
+		return;
 	}
 	if (!n) return;
 	std::string book;
@@ -371,6 +438,7 @@ void HomeView::key(Key k) {
 }
 
 void HomeView::tap(float x, float y) {
+	if (SkinUi* u = skin()) return u->tap(x, y);
 	float W = app::width(), H = app::height();
 	Layout L = layout(W, H);
 	if (y < HEADER_H) {
@@ -398,7 +466,8 @@ void HomeView::tap(float x, float y) {
 	}
 }
 
-void HomeView::drag(float, float dy, float, float) {
+void HomeView::drag(float dx, float dy, float x, float y) {
+	if (SkinUi* u = skin()) return u->drag(dx, dy, x, y);
 	scroll -= dy;
 	clampScroll(layout(app::width(), app::height()));
 }
@@ -504,6 +573,8 @@ void HomeView::menu() {
 			                           }});
 		             app::push(new MenuView(this, tr("Показывать"), fm));
 	             }});
+	if (s && skin() && !s->single) m.insert(m.begin(), {tr("Все главы"), [s] { openSeries(s); }});
+	m.push_back(skinMenuItem(this));
 	m.push_back({tr("Статистика чтения"), [] { app::push(new StatsView()); }});
 	m.push_back({tr("Проверить обновления"), [] { app::push(new UpdateView()); }});
 	m.push_back({tr("Загрузка по Wi-Fi"), [] { app::push(new UploadView()); }});

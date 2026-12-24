@@ -6,7 +6,7 @@
 #include <cmath>
 
 namespace {
-enum class RowKind { Toggle, Choice, Slider, Theme, Action };
+enum class RowKind { Toggle, Choice, Slider, Theme, Skin, Action };
 struct Row {
 	const char* title;
 	const char* desc;
@@ -241,7 +241,9 @@ std::vector<Cat>& cats() {
 		          S["lang"] = L[(i + d + 3) % 3];
 		          refreshLang();
 	          }},
-	         {"Тема оформления", "Меняет меню и панели. Страница комикса всегда на чёрном фоне", RowKind::Theme, nullptr, nullptr,
+	         {"Оформление", "Как выглядят главная, комиксы и книги. Окна чтения остаются прежними", RowKind::Skin, nullptr, nullptr,
+	          [](int d) { setSkin(skinId() + d); }},
+	         {"Тема оформления", "Меняет меню и панели. С другим оформлением действует только в окнах чтения", RowKind::Theme, nullptr, nullptr,
 	          [](int d) { S["theme"] = THEME_IDS[(themeIndex() + d + 4) % 4]; }},
 	         {"Ночной режим", "Затемнение и тёплый оттенок поверх страницы", RowKind::Toggle, nullptr, [] { return bget("night", false) ? 1.0 : 0.0; },
 	          [](int) { flip("night", false); }},
@@ -348,7 +350,47 @@ std::vector<Cat>& cats() {
 
 constexpr float THEME_ROW_H = 208, ROW_H = 68;
 constexpr int CAT_IMAGE_IDX = 2, CAT_BOOKS_IDX = 3;
-float rowH(const Row& r) { return r.kind == RowKind::Theme ? THEME_ROW_H : ROW_H; }
+float rowH(const Row& r) { return r.kind == RowKind::Theme || r.kind == RowKind::Skin ? THEME_ROW_H : ROW_H; }
+
+/** A small picture of a look for the settings. */
+void skinPreview(int k, float x, float y, float w, float h) {
+	auto R = [&](float a, float b, float c, float d, const char* col, float rad = 0) { G.fillRR(x + a * w, y + b * h, c * w, d * h, rad, hex(col)); };
+	if (k == SKIN_CLASSIC) {
+		const Theme& t = themeById(sget("theme", "dark"));
+		G.fillRR(x, y, w, h, 8, t.bg);
+		G.fillRR(x + 6, y + 6, w - 12, 10, 3, t.bar);
+		G.fillRR(x + 6, y + 22, w - 12, 16, 4, t.card);
+		for (int i = 0; i < 5; i++) G.fillRR(x + 6 + i * (w - 10) / 5, y + 46, (w - 10) / 5 - 4, h - 54, 2, i == 0 ? t.accent : t.raised);
+	} else if (k == SKIN_SHELF) {
+		G.fillRR(x, y, w, h, 8, hex("#12352c"));
+		R(0.08f, 0.14f, 0.17f, 0.32f, "#e9583a"), R(0.34f, 0.22f, 0.14f, 0.24f, "#d8dfe6");
+		R(0, 0.46f, 1, 0.06f, "#b9783f"), R(0, 0.9f, 1, 0.06f, "#b9783f");
+		static const char* c[] = {"#e9583a", "#f0c14d", "#5b4a9a", "#a9c7d6", "#dd7f9b", "#3d6b8c", "#f3f1e8", "#7b2b3a", "#8cc3a4"};
+		for (int i = 0; i < 9; i++) R(0.07f + i * 0.095f, 0.62f + (i * 5 % 3) * 0.03f, 0.08f, 0.28f - (i * 5 % 3) * 0.03f, c[i]);
+	} else if (k == SKIN_CINEMA) {
+		G.fillRR(x, y, w, h, 8, hex("#0c0d12"));
+		G.grad(x + w * 0.4f, y + 3, w * 0.6f - 3, h * 0.55f, hex("#0c0d12"), hex("#6a4fa8"), hex("#3a2a66"), hex("#0c0d12"));
+		R(0.14f, 0.16f, 0.36f, 0.12f, "#ffffff", 2), R(0.14f, 0.38f, 0.2f, 0.13f, "#6fd6ff", 3);
+		static const char* c[] = {"#c94f7c", "#f4c02e", "#1f5674", "#2f7d56"};
+		for (int i = 0; i < 4; i++) R(0.14f + i * 0.21f, 0.64f, 0.18f, 0.24f, c[i], 3);
+	} else if (k == SKIN_METRO) {
+		G.fillRR(x, y, w, h, 8, hex("#ffffff"));
+		float cx = x + w * 0.5f, cy = y + h * 0.5f;
+		G.path({{cx, cy}, {x + w * 0.32f, y + h * 0.22f}, {x + w * 0.06f, y + h * 0.22f}}, 5, hex("#0b6bb8"));
+		G.path({{cx, cy}, {x + w * 0.68f, y + h * 0.22f}, {x + w * 0.94f, y + h * 0.22f}}, 5, hex("#d8232a"));
+		G.path({{cx, cy}, {x + w * 0.32f, y + h * 0.78f}, {x + w * 0.06f, y + h * 0.78f}}, 5, hex("#8a4799"));
+		G.path({{cx, cy}, {x + w * 0.68f, y + h * 0.78f}, {x + w * 0.94f, y + h * 0.78f}}, 5, hex("#00834f"));
+		G.circle(cx, cy, h * 0.2f, hex("#85552f")), G.circle(cx, cy, h * 0.13f, hex("#ffffff"));
+		for (float a : {0.14f, 0.82f})
+			for (float b : {0.22f, 0.78f}) G.circle(x + w * a, y + h * b, 5, hex("#15171c")), G.circle(x + w * a, y + h * b, 2.5f, hex("#ffffff"));
+	} else {
+		G.fillRR(x, y, w, h, 8, hex("#140d26"));
+		R(0.06f, 0.1f, 0.3f, 0.56f, "#f5efff"), R(0.08f, 0.13f, 0.26f, 0.5f, "#2a1d4e"), R(0.42f, 0.1f, 0.52f, 0.56f, "#f5efff"), R(0.44f, 0.13f, 0.48f, 0.5f, "#2a1d4e");
+		R(0.14f, 0.2f, 0.14f, 0.16f, "#ffd2a6"), R(0.12f, 0.38f, 0.18f, 0.14f, "#e2475f");
+		for (int i = 0; i < 3; i++) R(0.49f, 0.2f + i * 0.14f, 0.36f - i * 0.08f, 0.07f, i ? "#b9f24a" : "#ffd94f");
+		R(0.06f, 0.76f, 0.88f, 0.14f, "#f5efff"), R(0.08f, 0.79f, 0.84f, 0.08f, "#2a1d4e");
+	}
+}
 } // namespace
 
 SettingsView::Geo SettingsView::geo(float W) {
@@ -404,7 +446,7 @@ void SettingsView::draw(float W, float H) {
 		G.fillRR(g.x, y, g.w, h - 8, 12, on ? t.raised : t.card);
 		if (on) G.strokeRR(g.x, y, g.w, h - 8, 12, t.accent, 2);
 		std::string choice = r.kind == RowKind::Choice ? "‹ " + r.text() + " ›" : r.kind == RowKind::Action ? r.text() : "";
-		float rightW = r.kind == RowKind::Theme ? 0 : r.kind == RowKind::Toggle ? 72 : r.kind == RowKind::Slider ? 250 : std::min(g.w * 0.5f, G.textW(choice, 16) + 20);
+		float rightW = r.kind == RowKind::Theme || r.kind == RowKind::Skin ? 0 : r.kind == RowKind::Toggle ? 72 : r.kind == RowKind::Slider ? 250 : std::min(g.w * 0.5f, G.textW(choice, 16) + 20);
 		G.text(G.fit(tr(r.title), 17, g.w - 40 - rightW), g.x + 20, y + 22, 17, t.text);
 		G.text(G.fit(tr(r.desc), 14, g.w - 40 - rightW), g.x + 20, y + 44, 14, t.muted);
 		float cy = y + 30, rx = g.x + g.w - 20;
@@ -423,6 +465,17 @@ void SettingsView::draw(float W, float H) {
 			G.text(r.text(), rx, cy, 15, t.text, Align::Right);
 			G.fillRR(rx - 60 - 160, cy - 3, 160, 6, 3, t.track);
 			if (f > 0) G.fillRR(rx - 60 - 160, cy - 3, 160 * f, 6, 3, t.accent);
+		} else if (r.kind == RowKind::Skin) {
+			float gap = g.wide ? 16 : 8, sw = (g.w - 40 - gap * (SKIN_COUNT - 1)) / SKIN_COUNT;
+			int cur = skinId();
+			G.smooth = true;
+			for (int k = 0; k < SKIN_COUNT; k++) {
+				float sx = g.x + 20 + k * (sw + gap), sy = y + 66;
+				skinPreview(k, sx, sy, sw, 92);
+				G.strokeRR(sx, sy, sw, 92, 8, k == cur ? t.accent : t.track, k == cur ? 4 : 1);
+				G.text(G.fit(tr(skinName(k)), 14, sw), sx, sy + 110, 14, k == cur ? t.text : t.muted);
+			}
+			G.smooth = false;
 		} else {
 			float gap = g.wide ? 20 : 10, sw = (g.w - 40 - gap * 3) / 4;
 			int cur = themeIndex();
@@ -499,6 +552,10 @@ void SettingsView::tap(float x, float y) {
 					S["theme"] = THEME_IDS[k];
 					saveState();
 				}
+			} else if (r.kind == RowKind::Skin) {
+				float gap = g.wide ? 16 : 8, sw = (g.w - 40 - gap * (SKIN_COUNT - 1)) / SKIN_COUNT;
+				int k = (int)std::floor((x - g.x - 20 + gap / 2) / (sw + gap));
+				if (y > ry + 56 && k >= 0 && k < SKIN_COUNT) setSkin(k);
 			} else if (r.kind == RowKind::Slider) {
 				float sx = g.x + g.w - 20 - 60 - 160;
 				if (x >= sx - 20 && r.set) {
@@ -535,8 +592,9 @@ QuickSettingsView::QuickSettingsView(View* b, int k) : below(b), kind(k) {
 		for (int i = 0; i < (int)rd.size(); i++)
 			if (std::string(rd[i].title) == "Две страницы рядом" || std::string(rd[i].title) == "Обложка отдельно") rows.push_back({0, i});
 	}
-	rows.push_back({1, 2}); // night mode
-	rows.push_back({1, 3}); // warm tint
+	auto& screen = cats()[1].rows;
+	for (int i = 0; i < (int)screen.size(); i++)
+		if (std::string(screen[i].title) == "Ночной режим" || std::string(screen[i].title) == "Тёплый оттенок") rows.push_back({1, i});
 	// auto page turn: the switch (only here, it lasts while the reader is open) and the interval
 	rows.push_back({-1, 0});
 	auto& rc = cats()[kind == BOOKS ? CAT_BOOKS_IDX : 0].rows;

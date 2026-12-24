@@ -3,6 +3,7 @@
 #include "app.h"
 #include "image.h"
 #include "library.h"
+#include "skin.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -48,6 +49,10 @@ private:
 	void rename(SeriesPtr s);
 	void askDelete(SeriesPtr s);
 	void selectPath(const std::string& path);
+	std::unique_ptr<SkinUi> ui;
+	bool uiOld = true;
+	/** The skin that draws this tab, or null for the classic look. */
+	SkinUi* skin();
 };
 
 class SeriesView : public View {
@@ -91,6 +96,7 @@ public:
 	void enter() override;
 	void update() override;
 	bool ownsY() override { return true; }
+	bool isReader() override { return true; }
 
 private:
 	struct Slot {
@@ -394,6 +400,10 @@ private:
 	void menu();
 	void askDelete(BookItem b);
 	void selectPath(const std::string& p);
+	void search();
+	std::unique_ptr<SkinUi> ui;
+	bool uiOld = true;
+	SkinUi* skin();
 };
 
 class BookDoc;
@@ -409,6 +419,7 @@ public:
 	void dragEnd(float dx, float dy) override;
 	void enter() override;
 	void update() override;
+	bool isReader() override { return true; }
 	/** Jumps to a chapter and block (from the table of contents, a link, a bookmark or a search hit). */
 	void jump(int chapter, int block, int offset = 0);
 	std::shared_ptr<BookDoc> document() { return doc; }
@@ -578,7 +589,13 @@ void forgetBook(const std::string& path);
 void switchTab(int tab);
 /** Opens a series at a chapter (or its list of chapters). */
 void openSeries(SeriesPtr s, const std::string& book = "");
-SDL_Texture* bookCoverFor(const std::string& path, int w, int h);
+/** Reads a series on from where it was left, or from its first chapter. */
+void readSeries(SeriesPtr s);
+/** Menu entry that lets the user choose the look of the library. */
+MenuView::Item skinMenuItem(View* below);
+SDL_Texture* bookCoverFor(const std::string& path, int w, int h, bool pixels = false);
+/** Main colour of a book's cover; false while it is a guess (the book is then read in the background). */
+bool bookTone(const std::string& path, const std::string& title, Color& out);
 void bookPlaceholderFor(float x, float y, float w, float h, const std::string& title, const std::string& author);
 void bookInfo(const std::string& path, std::string& title, std::string& author, double& pct);
 /** Remembers a file that was just added over Wi-Fi, for "Recently added" (main thread). */
@@ -606,4 +623,9 @@ private:
 	SeriesPtr seriesAt(const std::string& path);
 	void activate(const Item& it);
 	void menu();
+	std::unique_ptr<SkinUi> ui;
+	int uiRev = -1;
+	SkinUi* skin();
+	void drag(float dx, float dy, float x, float y) override;
+	void update() override;
 };

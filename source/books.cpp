@@ -1,5 +1,6 @@
 #include "bookdoc.h"
 #include "bookfont.h"
+#include "covers.h"
 #include "dict.h"
 #include "i18n.h"
 #include "image.h"
@@ -69,8 +70,7 @@ constexpr int CW = 240, CH = 336;
 struct CoverEntry {
 	enum State { Loading, Ready, None } state = Loading;
 	std::shared_ptr<Img> img;
-	SDL_Texture* tex = nullptr;
-	int tw = 0, th = 0;
+	CoverTextures tex;
 };
 std::map<std::string, CoverEntry> bookCovers;
 BooksView* gBooks = nullptr;
@@ -91,13 +91,40 @@ json* progressOf(const std::string& path) {
 void dropBookCover(const std::string& path) {
 	auto it = bookCovers.find(path);
 	if (it != bookCovers.end()) {
-		if (it->second.tex) SDL_DestroyTexture(it->second.tex);
+		it->second.tex.clear();
 		bookCovers.erase(it);
 	}
 	remove(sdPath(coverFile(path)).c_str());
 }
 
-SDL_Texture* bookCover(const std::string& path, int w, int h) {
+const char* const BOARD_COLORS[] = {"#5b3a29", "#2f4858", "#33658a", "#55433b", "#3d5a40", "#6b3e4f", "#4a4e69", "#7a5c3c"};
+Color boardColor(const std::string& title) {
+	uint32_t hs = 0;
+	for (unsigned char c : title) hs = hs * 31 + c;
+	// the skins show many books at once: a wider choice of livelier colours
+	static const char* const LIVELY[] = {"#8f2f2f", "#2a6f94", "#d9a441", "#4a3b6b", "#3a4a2c", "#c9583a", "#3d6b8c", "#7b2b3a", "#2f7d56", "#ece5d3",
+	                                     "#26304a", "#dd7f9b", "#5f7f78", "#7c4a2a", "#a9c7d6", "#1d1f24", "#8cc3a4", "#c7bba0"};
+	if (skinOn()) return hex(LIVELY[(hs >> 3) % 18]);
+	return hex(BOARD_COLORS[hs % 8]);
+}
+
+/** Title, author, series and the cover's main colour of a book that was just read. */
+void storeMeta(const std::string& path, const BookMeta& m, bool haveMeta, uint32_t tone) {
+	json& e = meta()[path];
+	if (!e.is_object()) e = json::object();
+	if (haveMeta) {
+		e["t"] = m.title;
+		e["a"] = m.author;
+		e["s"] = m.series;
+		e["n"] = m.seriesNo;
+	}
+	e["c"] = tone; // 0 = no picture
+	saveState();
+	gLibRev++;
+	if (gBooks) gBooks->enter();
+}
+
+SDL_Texture* bookCover(const std::string& path, int w, int h, bool pixels = false) {
 	auto it = bookCovers.find(path);
 	if (it == bookCovers.end()) {
 		bookCovers[path] = CoverEntry();
@@ -122,18 +149,14 @@ SDL_Texture* bookCover(const std::string& path, int w, int h) {
 					if (encodeJpeg(*img, 85, jpg)) writeAll(coverFile(path), jpg.data(), jpg.size());
 				}
 			}
-			std::string title = m.title, author = m.author, series = m.series;
-			double seriesNo = m.seriesNo;
-			W.toMain([path, img, haveMeta, title, author, series, seriesNo] {
+			uint32_t tone = img ? toneColor(*img) : 0;
+			m.cover.clear();
+			W.toMain([path, img, haveMeta, m, tone] {
 				auto it = bookCovers.find(path);
 				if (it == bookCovers.end()) return;
 				it->second.img = img;
 				it->second.state = img ? CoverEntry::Ready : CoverEntry::None;
-				if (haveMeta) {
-					meta()[path] = {{"t", title}, {"a", author}, {"s", series}, {"n", seriesNo}};
-					saveState();
-					if (gBooks) gBooks->enter();
-				}
+				if (haveMeta || !meta().contains(path) || !meta()[path].is_object() || !meta()[path].contains("c")) storeMeta(path, m, haveMeta, tone);
 				app::invalidate();
 			});
 		});
@@ -141,27 +164,17 @@ SDL_Texture* bookCover(const std::string& path, int w, int h) {
 	}
 	CoverEntry& e = it->second;
 	if (e.state != CoverEntry::Ready) return nullptr;
-	if (!e.tex || e.tw != w || e.th != h) {
-		if (e.tex) SDL_DestroyTexture(e.tex);
-		Img fitted;
-		coverFit(*e.img, w, h, fitted);
-		e.tex = SDL_CreateTexture(G.r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, fitted.w, fitted.h);
-		if (e.tex) SDL_UpdateTexture(e.tex, nullptr, fitted.px.data(), fitted.w * 4);
-		e.tw = w;
-		e.th = h;
-	}
-	return e.tex;
+	return e.tex.get(*e.img, w, h, pixels);
 }
 
 /** A cover for a book without a picture: title and author on a coloured board. */
 void bookPlaceholder(float x, float y, float w, float h, const std::string& title, const std::string& author) {
-	uint32_t hs = 0;
-	for (unsigned char c : title) hs = hs * 31 + c;
-	static const char* cols[] = {"#5b3a29", "#2f4858", "#33658a", "#55433b", "#3d5a40", "#6b3e4f", "#4a4e69", "#7a5c3c"};
-	Color bg = hex(cols[hs % 8]);
+	Color bg = boardColor(title);
 	G.fillRR(x, y, w, h, 6, bg);
 	G.fillRect(x + 6, y, 3, h, rgba(255, 255, 255, 40));
-	G.strokeRR(x + w * 0.1f, y + h * 0.08f, w * 0.8f, h * 0.84f, 4, rgba(255, 255, 255, 60), 1.5f);
+	Color fg = luma(bg) > 0.3f ? rgba(38, 32, 26) : rgba(245, 238, 225), frame = fg;
+	frame.a = 60;
+	G.strokeRR(x + w * 0.1f, y + h * 0.08f, w * 0.8f, h * 0.84f, 4, frame, 1.5f);
 	// title in up to four lines
 	int px = std::max(11, (int)(w / 9));
 	std::vector<std::string> lines;
@@ -187,10 +200,10 @@ void bookPlaceholder(float x, float y, float w, float h, const std::string& titl
 	}
 	float ty = y + h * 0.3f;
 	for (auto& l : lines) {
-		G.text(G.fit(l, px, w * 0.76f), x + w / 2, ty, px, rgba(245, 238, 225), Align::Center);
+		G.text(G.fit(l, px, w * 0.76f), x + w / 2, ty, px, fg, Align::Center);
 		ty += px * 1.25f;
 	}
-	if (!author.empty()) G.text(G.fit(author, std::max(10, px - 3), w * 0.76f), x + w / 2, y + h * 0.82f, std::max(10, px - 3), rgba(245, 238, 225, 190), Align::Center);
+	if (!author.empty()) G.text(G.fit(author, std::max(10, px - 3), w * 0.76f), x + w / 2, y + h * 0.82f, std::max(10, px - 3), Color{fg.r, fg.g, fg.b, 200}, Align::Center);
 }
 
 void listBooks(const std::string& dir, int depth, std::vector<std::string>& out) {
@@ -246,6 +259,81 @@ static std::string seriesLine(const BookItem& b) {
 	return b.series + " · " + n;
 }
 
+/** Title, author, shelf and progress of a book from what is remembered about it. */
+static void fillBook(BookItem& b) {
+	std::string fallback = stripExt(baseName(b.path));
+	if (fallback.size() > 4 && lowerAscii(fallback.substr(fallback.size() - 4)) == ".fb2") fallback.resize(fallback.size() - 4);
+	b.title = fallback;
+	b.author.clear();
+	b.series.clear();
+	b.seriesNo = 0;
+	json& m = meta();
+	if (m.contains(b.path) && m[b.path].is_object()) {
+		std::string t = m[b.path].value("t", "");
+		if (!t.empty()) b.title = t;
+		b.author = m[b.path].value("a", "");
+		b.series = m[b.path].value("s", "");
+		b.seriesNo = m[b.path].value("n", 0.0);
+	}
+	b.want = S.contains("bshelf") && S["bshelf"].is_object() && S["bshelf"].value(b.path, std::string()) == "want";
+	if (S.contains("names") && S["names"].is_object() && S["names"].contains(b.path) && S["names"][b.path].is_string() && b.author.empty())
+		b.title = S["names"][b.path].get<std::string>();
+	// a title the user gave the book (from the web page) wins over the one in the file
+	if (S.contains("btitle") && S["btitle"].is_object() && S["btitle"].contains(b.path) && S["btitle"][b.path].is_string())
+		b.title = S["btitle"][b.path].get<std::string>();
+	b.t = 0;
+	b.pct = 0;
+	b.done = false;
+	if (json* pr = progressOf(b.path)) {
+		b.t = pr->value("t", 0.0);
+		b.pct = pr->value("p", 0.0);
+		b.done = b.pct >= 0.995 || pr->value("d", false);
+	}
+}
+
+std::vector<BookItem> allBooks() {
+	mkdirs(BOOKS_DIR);
+	std::vector<std::string> paths;
+	listBooks(BOOKS_DIR, 0, paths);
+	std::vector<BookItem> out;
+	for (auto& p : paths) {
+		BookItem b;
+		b.path = p;
+		fillBook(b);
+		out.push_back(b);
+	}
+	return out;
+}
+
+SkinUi* BooksView::skin() {
+	if (!skinOn()) {
+		ui.reset();
+		return nullptr;
+	}
+	if (!ui || ui->skin != skinId()) {
+		ui = SkinUi::make(skinId());
+		ui->open = [](const LibEntry& e, bool) { app::push(new BookReaderView(e.path)); };
+		ui->search = [this] { search(); };
+		uiOld = true;
+	}
+	if (uiOld) {
+		uiOld = false;
+		LibModel lm;
+		lm.tab = 2;
+		lm.items = bookEntries(items);
+		lm.sort = bookSort();
+		lm.query = query;
+		lm.filtered = bookFilter() != "all";
+		lm.order = !query.empty() ? tr("поиск «") + query + tr("» · B — сбросить") : bookSortLabel(bookSort());
+		if (lm.filtered && query.empty()) lm.order = items.empty() ? bookFilterLabel(bookFilter()) : lm.order + " · " + bookFilterLabel(bookFilter());
+		ui->set(std::move(lm));
+		// titles and authors of the books that were never shown are read in the background
+		Color c;
+		for (auto& b : all) bookTone(b.path, b.title, c);
+	}
+	return ui.get();
+}
+
 void BooksView::reload() {
 	libraryDirty = false;
 	mkdirs(BOOKS_DIR);
@@ -262,36 +350,8 @@ void BooksView::reload() {
 }
 
 void BooksView::refresh() {
-	for (auto& b : all) {
-		std::string fallback = stripExt(baseName(b.path));
-		if (fallback.size() > 4 && lowerAscii(fallback.substr(fallback.size() - 4)) == ".fb2") fallback.resize(fallback.size() - 4);
-		b.title = fallback;
-		b.author.clear();
-		b.series.clear();
-		b.seriesNo = 0;
-		json& m = meta();
-		if (m.contains(b.path) && m[b.path].is_object()) {
-			std::string t = m[b.path].value("t", "");
-			if (!t.empty()) b.title = t;
-			b.author = m[b.path].value("a", "");
-			b.series = m[b.path].value("s", "");
-			b.seriesNo = m[b.path].value("n", 0.0);
-		}
-		b.want = S.contains("bshelf") && S["bshelf"].is_object() && S["bshelf"].value(b.path, std::string()) == "want";
-		if (S.contains("names") && S["names"].is_object() && S["names"].contains(b.path) && S["names"][b.path].is_string() && b.author.empty())
-			b.title = S["names"][b.path].get<std::string>();
-		// a title the user gave the book (from the web page) wins over the one in the file
-		if (S.contains("btitle") && S["btitle"].is_object() && S["btitle"].contains(b.path) && S["btitle"][b.path].is_string())
-			b.title = S["btitle"][b.path].get<std::string>();
-		b.t = 0;
-		b.pct = 0;
-		b.done = false;
-		if (json* pr = progressOf(b.path)) {
-			b.t = pr->value("t", 0.0);
-			b.pct = pr->value("p", 0.0);
-			b.done = b.pct >= 0.995 || pr->value("d", false);
-		}
-	}
+	uiOld = true;
+	for (auto& b : all) fillBook(b);
 	items.clear();
 	std::string q = lowerUtf8(query), f = bookFilter();
 	std::string ser = f.rfind("series:", 0) == 0 ? f.substr(7) : "";
@@ -379,6 +439,7 @@ void BooksView::ensureVisible(const Layout& L) {
 }
 
 void BooksView::draw(float W, float H) {
+	if (SkinUi* u = skin()) return u->draw(W, H);
 	const Theme& t = T();
 	Layout L = layout(W, H);
 	libraryHeader(W, 2);
@@ -474,13 +535,24 @@ void BooksView::key(Key k) {
 		gBooks = nullptr;
 		return switchTab(k == Key::L ? 1 : 0);
 	}
-	if (k == Key::Minus) return menu();
+	SkinUi* u = skin();
+	if (k == Key::Minus) {
+		if (u) {
+			sel = -1;
+			if (const LibEntry* e = u->current()) selectPath(e->path);
+		}
+		return menu();
+	}
 	if (k == Key::X) return app::push(new SettingsView(SettingsView::CAT_BOOKS));
 	if (k == Key::B && !query.empty()) {
 		query.clear();
 		refresh();
 		sel = contIndex() >= 0 ? -1 : 0;
 		scroll = 0;
+		return;
+	}
+	if (u) {
+		u->key(k);
 		return;
 	}
 	if (!n) return;
@@ -498,7 +570,18 @@ void BooksView::key(Key k) {
 	ensureVisible(L);
 }
 
+void BooksView::search() {
+	std::string v;
+	if (!keyboardInput(query, tr("Найти"), tr("Название или автор"), 40, v)) return;
+	query = v;
+	refresh();
+	sel = 0;
+	scroll = 0;
+	if (!query.empty() && items.empty()) app::toast(tr("Ничего не найдено"));
+}
+
 void BooksView::tap(float x, float y) {
+	if (SkinUi* u = skin()) return u->tap(x, y);
 	float W = app::width(), H = app::height();
 	Layout L = layout(W, H);
 	if (y < HEADER_H) {
@@ -527,7 +610,8 @@ void BooksView::tap(float x, float y) {
 	}
 }
 
-void BooksView::drag(float, float dy, float, float) {
+void BooksView::drag(float dx, float dy, float x, float y) {
+	if (SkinUi* u = skin()) return u->drag(dx, dy, x, y);
 	scroll -= dy;
 	clampScroll(layout(app::width(), app::height()));
 }
@@ -554,15 +638,7 @@ void BooksView::menu() {
 	BookItem* b = sel >= 0 && sel < (int)items.size() ? &items[sel] : nullptr;
 	BookItem copy = b ? *b : BookItem();
 	std::vector<MenuView::Item> m;
-	m.push_back({tr("Поиск по названию…"), [this] {
-		             std::string v;
-		             if (!keyboardInput(query, tr("Найти"), tr("Название или автор"), 40, v)) return;
-		             query = v;
-		             refresh();
-		             sel = 0;
-		             scroll = 0;
-		             if (!query.empty() && items.empty()) app::toast(tr("Ничего не найдено"));
-	             }});
+	m.push_back({tr("Поиск по названию…"), [this] { search(); }});
 	m.push_back({std::string(tr("Сортировать: ")) + bookSortLabel(bookSort()) + " ›", [this] {
 		             std::vector<MenuView::Item> sm;
 		             for (const char* id : {"recent", "name", "author", "series"})
@@ -593,6 +669,7 @@ void BooksView::menu() {
 			                           }});
 		             app::push(new MenuView(this, tr("Показывать"), fm));
 	             }});
+	m.push_back(skinMenuItem(this));
 	m.push_back({tr("Статистика чтения"), [] { app::push(new StatsView(1)); }});
 	m.push_back({tr("Проверить обновления"), [] { app::push(new UpdateView()); }});
 	m.push_back({tr("Загрузка по Wi-Fi"), [] { app::push(new UploadView()); }});
@@ -696,9 +773,6 @@ Color hsl(float h, float s, float l) {
 		return (uint8_t)std::lround(255 * (l - a * std::max(-1.f, std::min({k - 3, 9 - k, 1.f}))));
 	};
 	return rgba(f(0), f(8), f(4));
-}
-Color mix(Color a, Color b, float t) {
-	return rgba((int)std::lround(a.r + (b.r - a.r) * t), (int)std::lround(a.g + (b.g - a.g) * t), (int)std::lround(a.b + (b.b - a.b) * t));
 }
 } // namespace
 
@@ -859,7 +933,12 @@ BookReaderView::BookReaderView(const std::string& p) : path(p) {
 			    logLine("book loaded in " + std::to_string((int)(app::now() - t0)) + "ms: " + path + " (" + std::to_string(d->chapters.size()) + " chapters)");
 			    ready = true;
 			    chapter = std::clamp(chapter, 0, (int)d->chapters.size() - 1);
-			    meta()[path] = {{"t", d->title}, {"a", d->author}, {"s", d->series}, {"n", d->seriesNo}};
+			    json& e = meta()[path]; // keeps the colour of the cover
+			    if (!e.is_object()) e = json::object();
+			    e["t"] = d->title;
+			    e["a"] = d->author;
+			    e["s"] = d->series;
+			    e["n"] = d->seriesNo;
 			    startPagination(chapter);
 			    app::invalidate();
 		    });
@@ -2280,7 +2359,43 @@ void forgetBook(const std::string& path) {
 
 // ---------- for the home tab ----------
 
-SDL_Texture* bookCoverFor(const std::string& path, int w, int h) { return bookCover(path, w, h); }
+SDL_Texture* bookCoverFor(const std::string& path, int w, int h, bool pixels) { return bookCover(path, w, h, pixels); }
+
+bool bookTone(const std::string& path, const std::string& title, Color& out) {
+	json& m = meta();
+	if (m.contains(path) && m[path].is_object() && m[path].contains("c") && m[path]["c"].is_number()) {
+		uint32_t c = m[path]["c"].get<uint32_t>();
+		out = c ? rgba(c >> 16, (c >> 8) & 255, c & 255) : boardColor(title);
+		return true;
+	}
+	out = boardColor(title);
+	// only the title and the colour are needed: the picture is not kept in memory
+	static std::set<std::string> asked;
+	if (bookCovers.count(path) || !asked.insert(path).second) return false;
+	W.post([path] {
+		Img img, full;
+		std::vector<uint8_t> bytes;
+		std::string err;
+		BookMeta m;
+		bool have = false;
+		if (readAll(coverFile(path), bytes) && !bytes.empty() && decodeImage(bytes.data(), bytes.size(), img, err)) have = loadBookMeta(path, m, false);
+		else {
+			have = loadBookMeta(path, m, true);
+			if (have && !m.cover.empty() && decodeImage(m.cover.data(), m.cover.size(), full, err)) {
+				coverFit(full, CW, CH, img);
+				std::vector<uint8_t> jpg;
+				if (encodeJpeg(img, 85, jpg)) writeAll(coverFile(path), jpg.data(), jpg.size());
+			}
+		}
+		uint32_t tone = img.empty() ? 0 : toneColor(img);
+		m.cover.clear();
+		W.toMain([path, m, have, tone] {
+			storeMeta(path, m, have, tone);
+			app::invalidate();
+		});
+	});
+	return false;
+}
 void bookPlaceholderFor(float x, float y, float w, float h, const std::string& title, const std::string& author) {
 	bookPlaceholder(x, y, w, h, title, author);
 }

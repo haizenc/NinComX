@@ -28,6 +28,8 @@ public:
 	virtual void update() {}
 	/** Views may handle Y themselves; otherwise it rotates the screen. */
 	virtual bool ownsY() { return false; }
+	/** Comics and book readers keep the colours of the settings whatever the skin is. */
+	virtual bool isReader() { return false; }
 };
 
 namespace app {

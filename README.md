@@ -82,7 +82,28 @@ pick one in Settings → Display & theme → Language.
 - Rename, mark as unread, delete from the SD card
 - Reading statistics for the last two weeks, separately for comics and books;
   a daily page goal and the number of days in a row
-- 4 themes, English and Russian interface
+- Five looks for the library (below), 4 colour themes, English and Russian interface
+
+**Looks** — the home, comics and books tabs can be drawn in five ways; the reading screens stay the same.
+Pick one in Settings → Display & theme → *Look*, or from the − menu.
+- *Classic* — covers in a grid
+- *Shelf* — comics stand face out on wooden shelves, books show their spines in the colours of their covers
+- *Cinema* — a wide picture and rows of covers that open in place
+- *Metro* — every series or author is a line, chapters and books are the stations
+- *Quest* — an old role-playing game: you are the hero, comics are the inventory
+
+<p align="center">
+  <img src="docs/screenshots/15-shelf-home.jpg" width="49%">
+  <img src="docs/screenshots/16-shelf-books.jpg" width="49%">
+  <img src="docs/screenshots/17-cinema-home.jpg" width="49%">
+  <img src="docs/screenshots/18-cinema-comics.jpg" width="49%">
+  <img src="docs/screenshots/19-metro-home.jpg" width="49%">
+  <img src="docs/screenshots/20-metro-books.jpg" width="49%">
+  <img src="docs/screenshots/21-quest-home.jpg" width="49%">
+  <img src="docs/screenshots/22-quest-comics.jpg" width="49%">
+</p>
+
+The looks are drawn in landscape; in portrait the library keeps the classic layout in their colours.
 
 **Wi-Fi upload** — open the address shown on the console in any browser and drop files or whole
 folders. Non-Latin file names are kept. The same page lists everything on the memory card
@@ -164,7 +185,8 @@ Static fonts work best; for a variable font only its default style is used.
 |---|---|---|
 | Library | A / B | open / back |
 | | L / R | Home / Comics / Books |
-| | − | menu: search, sort, filter, statistics, updates, Wi-Fi, rename, delete |
+| | D-pad / touch | choose a title; the first tap selects, the second one opens (all looks but Classic) |
+| | − | menu: all chapters, search, sort, filter, look, statistics, updates, Wi-Fi, rename, delete |
 | | X | settings |
 | | Y | rotate the screen |
 | | + | exit |
@@ -213,7 +235,9 @@ the file to a release automatically.
   [IBM Plex Serif](https://fonts.google.com/specimen/IBM+Plex+Serif) by IBM,
   [Fira Sans](https://fonts.google.com/specimen/Fira+Sans) by Carrois Apostrophe
 - Hyphenation patterns from [hyph-utf8](https://www.hyphenation.org/tex): Russian by Alexander I. Lebedev (LPPL), US English by Gerard D.C. Kuiken (see `ext/hyph/patterns.inc`)
-- The Nintendo Switch system font for interface text
+- Fonts of the looks, SIL Open Font License (see `assets/fonts/ui/OFL.txt`): Manrope, Oswald, Onest,
+  Golos Text, Handjet and Press Start 2P
+- The Nintendo Switch system font for the other interface text
 
 ## License
 

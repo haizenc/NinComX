@@ -347,3 +347,30 @@ std::vector<IRect> findPanels(const Img& im, bool rtl) {
 	if (res.size() < 2) return {};
 	return res;
 }
+
+uint32_t toneColor(const Img& im) {
+	if (im.empty()) return 0x808080;
+	// coarse colour cells; vivid ones count more, near white and near black less
+	struct Cell {
+		double w = 0, r = 0, g = 0, b = 0;
+	};
+	std::vector<Cell> cells(8 * 8 * 8);
+	int step = std::max(1, im.w * im.h / 20000);
+	for (size_t i = 0; i + 3 < im.px.size(); i += (size_t)step * 4) {
+		int r = im.px[i], g = im.px[i + 1], b = im.px[i + 2];
+		int mx = std::max({r, g, b}), mn = std::min({r, g, b});
+		double sat = mx ? (mx - mn) / (double)mx : 0, w = 0.15 + sat;
+		if (mx < 40) w *= 0.35;
+		if (mn > 225) w *= 0.35;
+		Cell& c = cells[(size_t)(r >> 5) * 64 + (g >> 5) * 8 + (b >> 5)];
+		c.w += w;
+		c.r += w * r;
+		c.g += w * g;
+		c.b += w * b;
+	}
+	const Cell* best = &cells[0];
+	for (auto& c : cells)
+		if (c.w > best->w) best = &c;
+	if (best->w <= 0) return 0x808080;
+	return (uint32_t)(best->r / best->w) << 16 | (uint32_t)(best->g / best->w) << 8 | (uint32_t)(best->b / best->w);
+}

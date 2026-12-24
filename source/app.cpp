@@ -53,10 +53,16 @@ void showError(const std::string& s) {
 	dirty = true;
 }
 
+static void countReaders() {
+	gReadersOpen = 0;
+	for (auto* v : stack) gReadersOpen += v->isReader();
+}
+
 View* top() { return stack.empty() ? nullptr : stack.back(); }
 
 void push(View* v) {
 	stack.push_back(v);
+	countReaders();
 	v->enter();
 	dirty = true;
 }
@@ -65,6 +71,7 @@ void pop() {
 	if (stack.size() > 1) {
 		graveyard.push_back(stack.back());
 		stack.pop_back();
+		countReaders();
 		stack.back()->enter();
 		dirty = true;
 	}

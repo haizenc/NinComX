@@ -19,7 +19,7 @@ ROMFS       := assets
 INCLUDES    := source ext
 APP_TITLE   := NinComX
 APP_AUTHOR  := titan
-APP_VERSION := 0.13.0
+APP_VERSION := 0.14.0
 ICON        := icon.jpg
 
 PKGCONF     := $(PORTLIBS)/bin/aarch64-none-elf-pkg-config

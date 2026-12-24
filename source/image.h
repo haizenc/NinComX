@@ -36,6 +36,8 @@ struct ImgFx {
 	bool none() const { return bright == 0 && contrast == 0 && sharpen == 0; }
 };
 void applyFx(Img& im, const ImgFx& fx);
+/** The colour that stands out in a picture (0xRRGGBB), for spines and lines. */
+uint32_t toneColor(const Img& im);
 /** Average colour of the left and right edges of a picture (for the background around it). */
 uint32_t edgeColor(const Img& im);
 

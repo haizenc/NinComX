@@ -40,8 +40,38 @@ void StartView::reload() {
 	for (auto& s : scanLibrary()) series.push_back(std::make_shared<Series>(std::move(s)));
 }
 
+SkinUi* StartView::skin() {
+	if (!skinOn()) {
+		ui.reset();
+		return nullptr;
+	}
+	if (!ui || ui->skin != skinId()) {
+		ui = SkinUi::make(skinId());
+		ui->open = [](const LibEntry& e, bool list) {
+			if (e.book) app::push(new BookReaderView(e.path));
+			else if (list || e.done) openSeries(e.s);
+			else readSeries(e.s);
+		};
+		uiRev = -1;
+	}
+	if (uiRev != gLibRev) {
+		uiRev = gLibRev;
+		LibModel lm;
+		lm.items = comicEntries(series);
+		for (auto& b : bookEntries(allBooks())) lm.items.push_back(b);
+		ui->set(std::move(lm));
+	}
+	return ui.get();
+}
+
+void StartView::update() {
+	// titles and colours found in the background
+	if (ui && uiRev != gLibRev) app::invalidate();
+}
+
 void StartView::enter() {
 	if (libraryDirty) reload();
+	uiRev = -1;
 	app::invalidate();
 }
 
@@ -89,6 +119,7 @@ static void progressBar(float x, float y, float w, float f, const Theme& t) {
 }
 
 void StartView::draw(float W, float H) {
+	if (SkinUi* u = skin()) return u->draw(W, H);
 	const Theme& t = T();
 	layout(W, H);
 	libraryHeader(W, 0);
@@ -224,6 +255,12 @@ void StartView::activate(const Item& it) {
 
 void StartView::menu() {
 	std::vector<MenuView::Item> m;
+	if (SkinUi* u = skin())
+		if (const LibEntry* e = u->current(); e && !e->book && e->s && !e->s->single) {
+			SeriesPtr s = e->s;
+			m.push_back({trf("Все главы: %s", e->title.c_str()), [s] { openSeries(s); }});
+		}
+	m.push_back(skinMenuItem(this));
 	m.push_back({tr("Загрузка по Wi-Fi"), [] { app::push(new UploadView()); }});
 	m.push_back({tr("Статистика чтения"), [] { app::push(new StatsView(0)); }});
 	m.push_back({tr("Проверить обновления"), [] { app::push(new UpdateView()); }});
@@ -236,6 +273,10 @@ void StartView::key(Key k) {
 	if (k == Key::L || k == Key::R) return switchTab(k == Key::L ? 2 : 1);
 	if (k == Key::Minus) return menu();
 	if (k == Key::X) return app::push(new SettingsView());
+	if (SkinUi* u = skin()) {
+		u->key(k);
+		return;
+	}
 	if (items.empty()) return;
 	if (k == Key::A) return activate(items[sel]);
 	// to the nearest item in the direction of the arrow
@@ -257,7 +298,12 @@ void StartView::key(Key k) {
 	app::invalidate();
 }
 
+void StartView::drag(float dx, float dy, float x, float y) {
+	if (SkinUi* u = skin()) u->drag(dx, dy, x, y);
+}
+
 void StartView::tap(float x, float y) {
+	if (SkinUi* u = skin()) return u->tap(x, y);
 	float W = app::width(), H = app::height();
 	layout(W, H);
 	if (y < HEADER_H) {
